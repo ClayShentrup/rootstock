@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+cmake_minimum_required(VERSION 3.16)
+project(rootstock VERSION 0.1.0 LANGUAGES CXX)
+
+# rootstock::dsp -- header-only, C++17, no dependencies
+add_library(rootstock_dsp INTERFACE)
+add_library(rootstock::dsp ALIAS rootstock_dsp)
+target_include_directories(rootstock_dsp INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>)
+target_compile_features(rootstock_dsp INTERFACE cxx_std_17)
+
+# Tests and tools build only when Rootstock is the top-level project (not when an amp adds it as a submodule)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(ROOTSTOCK_TOP_LEVEL ON)
+else()
+    set(ROOTSTOCK_TOP_LEVEL OFF)
+endif()
+option(ROOTSTOCK_BUILD_TESTS "Build Rootstock's unit tests" ${ROOTSTOCK_TOP_LEVEL})
+option(ROOTSTOCK_BUILD_TOOLS "Build Rootstock's measurement and benchmark tools" ${ROOTSTOCK_TOP_LEVEL})
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+function(rootstock_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+    endif()
+endfunction()
+
+if(ROOTSTOCK_BUILD_TESTS)
+    enable_testing()
+    set(ROOTSTOCK_TESTS oversampling adaa polyblamp zdf knobs guards)
+    foreach(t ${ROOTSTOCK_TESTS})
+        add_executable(test_${t} tests/test_${t}.cpp)
+        target_link_libraries(test_${t} PRIVATE rootstock::dsp)
+        rootstock_warnings(test_${t})
+        # (cross builds run through CMAKE_CROSSCOMPILING_EMULATOR: node, for Emscripten)
+        add_test(NAME ${t} COMMAND test_${t})
+    endforeach()
+    # every header must compile on its own: one translation unit per header, linked together
+    set(ROOTSTOCK_HEADER_TUS tests/test_headers.cpp)
+    foreach(h adaa guards halfband_designs knobs oversampling polyblamp zdf)
+        set(tu ${CMAKE_CURRENT_BINARY_DIR}/header_${h}.cpp)
+        file(WRITE ${tu} "#include <rootstock/dsp/${h}.h>\n")
+        list(APPEND ROOTSTOCK_HEADER_TUS ${tu})
+    endforeach()
+    add_executable(test_headers ${ROOTSTOCK_HEADER_TUS})
+    target_link_libraries(test_headers PRIVATE rootstock::dsp)
+    rootstock_warnings(test_headers)
+    add_test(NAME headers COMMAND test_headers)
+endif()
+
+if(ROOTSTOCK_BUILD_TOOLS AND NOT EMSCRIPTEN)
+    add_executable(rs_measure tools/measure.cpp)
+    target_link_libraries(rs_measure PRIVATE rootstock::dsp)
+    add_executable(rs_bench tools/bench.cpp)
+    target_link_libraries(rs_bench PRIVATE rootstock::dsp)
+endif()
+
+include(GNUInstallDirs)
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
