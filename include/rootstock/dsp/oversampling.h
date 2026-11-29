@@ -106,33 +106,43 @@ class HalfbandFilter {
 public:
     void setDesign(const HalfbandStage& s) {
         n = std::min(s.n, kHalfbandMaxCoefs);
-        for (int i = 0; i < n; ++i) a[i] = s.a[i];
+        n0 = (n + 1) / 2; n1 = n / 2;
+        for (int i = 0; i < n; ++i) (i % 2 ? a1 : a0)[i / 2] = s.a[i];
         reset();
     }
     void reset() {
-        for (int i = 0; i < kHalfbandMaxCoefs; ++i) x1[i] = y1[i] = 0;
+        for (int i = 0; i <= kHalfbandMaxCoefs / 2; ++i) z0[i] = z1[i] = 0;
         held = 0;
     }
     // x2 up: one low-rate sample in, two high-rate samples out (gain 1: the zero-stuffing's 1/2 is folded in)
-    inline void up(double x, double& out0, double& out1) { out0 = branch(0, x); out1 = branch(1, x); }
+    inline void up(double x, double& out0, double& out1) { run2(x, x, out0, out1); }
     // /2 down: two high-rate samples (x[2m], x[2m+1]) in, one out: 1/2 (A0(x[2m]) + A1(x[2m-1]))
     inline double down(double in0, double in1) {
-        const double y = 0.5 * (branch(0, in0) + held);
-        held = branch(1, in1);
+        double y0, y1;
+        run2(in0, in1, y0, y1);
+        const double y = 0.5 * (y0 + held);
+        held = y1;
         return y;
     }
     int coefficients() const { return n; }
 
 private:
-    inline double branch(int b, double x) {
-        for (int i = b; i < n; i += 2) {
-            const double y = a[i] * (x - y1[i]) + x1[i];
-            x1[i] = x; y1[i] = y; x = y;
+    // both branches at once (independent chains, so the CPU overlaps them). State per branch: z[0] the last input,
+    // z[k + 1] the last output of section k, which is also section k + 1's last input (one store per section).
+    inline void run2(double v0, double v1, double& o0, double& o1) {
+        int k = 0;
+        for (; k < n1; ++k) {
+            const double y0 = a0[k] * (v0 - z0[k + 1]) + z0[k];
+            const double y1 = a1[k] * (v1 - z1[k + 1]) + z1[k];
+            z0[k] = v0; z1[k] = v1; v0 = y0; v1 = y1;
         }
-        return x;
+        if (k < n0) { const double y0 = a0[k] * (v0 - z0[k + 1]) + z0[k]; z0[k] = v0; v0 = y0; ++k; }
+        z0[n0] = v0; z1[n1] = v1;
+        o0 = v0; o1 = v1;
     }
-    int n = 0;
-    double a[kHalfbandMaxCoefs] = {}, x1[kHalfbandMaxCoefs] = {}, y1[kHalfbandMaxCoefs] = {};
+    int n = 0, n0 = 0, n1 = 0;
+    double a0[kHalfbandMaxCoefs / 2] = {}, a1[kHalfbandMaxCoefs / 2] = {};
+    double z0[kHalfbandMaxCoefs / 2 + 1] = {}, z1[kHalfbandMaxCoefs / 2 + 1] = {};
     double held = 0;
 };
 

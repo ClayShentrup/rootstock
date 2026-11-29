@@ -78,7 +78,14 @@ public:
     // topology). Where the network after the switch has memory, its own response smears the kink over several samples
     // and the measured change over-corrects: use addCorner with the slope change times the instantaneous gain.
     inline void addCornerAuto(double d) {
-        if (npend < kMaxPending) pend[npend++] = {d, n + 1};
+        if (npend < kMaxPending) pend[npend++] = {d, n + 1, false};
+    }
+    // A corner known to lie between the last pushed sample and the next, whose time AND slope change are both measured
+    // from the signal: the corner is where the line through the two samples before it meets the line through the two
+    // after it. For a switch whose instant is not tracked (a solver that only reports which regime it is in), and for
+    // corners much sharper than a sample (a slewing output reaching a rail, a pair switching over).
+    inline void addCornerFit() {
+        if (npend < kMaxPending) pend[npend++] = {0.5, n + 1, true};
     }
     // Push one sample, get the corrected sample from kLatency samples ago.
     inline double process(double y) {
@@ -88,7 +95,12 @@ public:
             if (pend[i].resolveAt == n) {
                 const long c = n - 1;   // the corner lies between c - 1 and c
                 const double before = raw[(c - 1) & M] - raw[(c - 2) & M], after = raw[n & M] - raw[c & M];
-                spread((double)(c - 1) + pend[i].d, after - before, false);
+                double d = pend[i].d;
+                if (pend[i].fit) {   // the two lines meet at c - 1 + d
+                    const double den = before - after;
+                    d = std::abs(den) > 1e-300 ? std::clamp((raw[c & M] - raw[(c - 1) & M] - after) / den, 0.0, 1.0) : 0.5;
+                }
+                spread((double)(c - 1) + d, after - before, false);
                 pend[i] = pend[--npend];
             } else ++i;
         }
@@ -109,7 +121,7 @@ private:
             val[i & M] += amount * (isStep ? blamp::stepResidual<P>(u) : blamp::rampResidual<P>(u));
         }
     }
-    struct Pending { double d; long resolveAt; };
+    struct Pending { double d; long resolveAt; bool fit; };
     static constexpr int kMaxPending = 4;
     double val[RING] = {}, raw[RING] = {};
     Pending pend[kMaxPending] = {};

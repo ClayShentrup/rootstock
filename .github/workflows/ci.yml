@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} ${{ matrix.config }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        config: [Release]
+        include:
+          - os: ubuntu-latest
+            config: Sanitize
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          if [ "${{ matrix.config }}" = "Sanitize" ]; then
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          fi
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  emscripten:
+    name: Emscripten (WASM, tests under node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+      - name: Configure
+        run: emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build-wasm --parallel
+      - name: Test
+        run: ctest --test-dir build-wasm --output-on-failure
+
+  design-and-measurements:
+    name: Coefficients and measurement scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy scipy
+      - name: The generated coefficients match their design script
+        run: python tools/design_halfband.py --check include/rootstock/dsp/halfband_designs.h
+      - name: Build the measurement tools
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel --target rs_measure rs_bench
+      - name: Run every measurement script
+        run: python tools/measure_all.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measurements
+          path: docs/measurements/*.json

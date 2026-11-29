@@ -5,21 +5,28 @@
 
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <string>
 
 #include "butter8_reference.h"
 
 using namespace rootstock::dsp;
-using Clock = std::chrono::steady_clock;
+// this thread's CPU time (not wall time), so other processes on a shared machine do not count against us
+static double cpuNs() {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return t.tv_sec * 1e9 + t.tv_nsec;
+#else
+    return (double)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+#endif
+}
 
 template <class Fn>
-static double nsPerSample(Fn&& fn, int n, int runs = 7) {
+static double nsPerSample(Fn&& fn, int n, int runs = 25) {
     double best = 1e300;
     for (int r = 0; r < runs; ++r) {
-        const auto t0 = Clock::now();
+        const double t0 = cpuNs();
         fn(n);
-        const double ns = std::chrono::duration<double, std::nano>(Clock::now() - t0).count() / n;
-        best = std::min(best, ns);
+        best = std::min(best, (cpuNs() - t0) / n);
     }
     return best;
 }
@@ -27,7 +34,7 @@ static double nsPerSample(Fn&& fn, int n, int runs = 7) {
 static volatile double sink;
 
 int main() {
-    const int N = 1 << 18;
+    const int N = 1 << 15;   // short runs, many of them: the best one is the one the shared machine left alone
     const double rate = 48000;
     for (int f : {2, 4, 8, 16}) {
         auto runHb = [&](const HalfbandCascade& d) {
@@ -46,8 +53,12 @@ int main() {
         }, N);
         // the sin() call is common to all; measure it alone and subtract
         const double base = nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += std::sin(0.001 * i); sink = acc; }, N);
-        std::printf("{\"what\":\"oversampling\",\"factor\":%d,\"butter8\":%.2f,\"fast\":%.2f,\"standard\":%.2f,\"reference\":%.2f}\n", f,
-                    bt - base, runHb(halfband::fast) - base, runHb(halfband::standard) - base, runHb(halfband::reference) - base);
+        // multiplies per host sample (deterministic): the half-band runs one multiply per section per low-rate sample of its stage
+        auto mults = [&](const HalfbandCascade& d) { int m = 0; for (int j = 0, k = 1; (1 << j) < f; ++j, k *= 2) m += 2 * d.stage[j].n * k / 2 * 2; return m; };
+        std::printf("{\"what\":\"oversampling\",\"factor\":%d,\"butter8\":%.2f,\"fast\":%.2f,\"standard\":%.2f,\"reference\":%.2f,"
+                    "\"mults_butter8\":%d,\"mults_fast\":%d,\"mults_standard\":%d,\"mults_reference\":%d}\n", f,
+                    bt - base, runHb(halfband::fast) - base, runHb(halfband::standard) - base, runHb(halfband::reference) - base,
+                    2 * f * 4 * 5, mults(halfband::fast), mults(halfband::standard), mults(halfband::reference));
     }
     {
         Adaa1<TanhCurve> a;
@@ -55,8 +66,9 @@ int main() {
         TabulatedAdaa1 ta(&t);
         BlampClipper<2> b2; BlampClipper<4> b4; b2.reset(); b4.reset();
         DivergenceGuard g; g.prepare(rate, 10);
-        const double base = nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += 4 * std::sin(0.001 * i); sink = acc; }, N);
-        auto per = [&](auto&& fn) { return nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += fn(4 * std::sin(0.001 * i)); sink = acc; }, N) - base; };
+        static double in[1 << 15];
+        for (int i = 0; i < N; ++i) in[i] = 4 * std::sin(0.001 * i);   // precomputed: the loop times only the processor
+        auto per = [&](auto&& fn) { return nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += fn(in[i]); sink = acc; }, N); };
         std::printf("{\"what\":\"nonlinear\",\"tanh\":%.2f,\"tanh_adaa\":%.2f,\"table_adaa\":%.2f,\"clip\":%.2f,\"clip_blamp2\":%.2f,\"clip_blamp4\":%.2f,\"guard\":%.2f,\"sanitize\":%.2f}\n",
                     per([](double x) { return std::tanh(x); }), per([&](double x) { return a.process(x); }),
                     per([&](double x) { return ta.process(x); }), per([](double x) { return std::clamp(x, -1.0, 1.0); }),

@@ -1,0 +1,11 @@
+{
+ "all_finite_after": true,
+ "cost_ns_per_sample": {
+  "guard_check": 0.67,
+  "sanitize": 0.61
+ },
+ "ms_to_rejoin": 18.916666666666664,
+ "nan_at_sample": 12000,
+ "peak_after": 0.3861865722496806,
+ "samples_to_rejoin_clean_output": 908
+}

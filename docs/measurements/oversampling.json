@@ -1,0 +1,651 @@
+{
+ "clipper_alias_db_0_20k": {
+  "butter8/16x/48000": {
+   "2099Hz": {
+    "clip_x4": -71.7814842667415,
+    "tanh_x10": -63.49413050272521
+   },
+   "335Hz": {
+    "clip_x4": -90.36272050271107,
+    "tanh_x10": -151.58460557435313
+   }
+  },
+  "butter8/8x/48000": {
+   "2099Hz": {
+    "clip_x4": -69.90840549506183,
+    "tanh_x10": -64.68786629619277
+   },
+   "335Hz": {
+    "clip_x4": -90.65186679665649,
+    "tanh_x10": -152.44824701009148
+   }
+  },
+  "standard/16x/48000": {
+   "2099Hz": {
+    "clip_x4": -84.59241003353668,
+    "tanh_x10": -112.69141765367331
+   },
+   "335Hz": {
+    "clip_x4": -107.87967133729133,
+    "tanh_x10": -206.18287485540222
+   }
+  },
+  "standard/8x/48000": {
+   "2099Hz": {
+    "clip_x4": -72.45374187367857,
+    "tanh_x10": -112.70123478390543
+   },
+   "335Hz": {
+    "clip_x4": -95.80849737087048,
+    "tanh_x10": -206.1213887849588
+   }
+  }
+ },
+ "cost_ns_per_host_sample": [
+  {
+   "butter8": 11.61,
+   "factor": 2,
+   "fast": 6.27,
+   "mults_butter8": 80,
+   "mults_fast": 12,
+   "mults_reference": 20,
+   "mults_standard": 16,
+   "reference": 10.34,
+   "standard": 7.81,
+   "what": "oversampling"
+  },
+  {
+   "butter8": 21.26,
+   "factor": 4,
+   "fast": 27.68,
+   "mults_butter8": 160,
+   "mults_fast": 24,
+   "mults_reference": 40,
+   "mults_standard": 32,
+   "reference": 29.28,
+   "standard": 30.59,
+   "what": "oversampling"
+  },
+  {
+   "butter8": 51.04,
+   "factor": 8,
+   "fast": 36.28,
+   "mults_butter8": 320,
+   "mults_fast": 40,
+   "mults_reference": 64,
+   "mults_standard": 56,
+   "reference": 52.39,
+   "standard": 47.98,
+   "what": "oversampling"
+  },
+  {
+   "butter8": 118.61,
+   "factor": 16,
+   "fast": 71.78,
+   "mults_butter8": 640,
+   "mults_fast": 56,
+   "mults_reference": 112,
+   "mults_standard": 88,
+   "reference": 77.95,
+   "standard": 71.65,
+   "what": "oversampling"
+  },
+  {
+   "clip": 0.57,
+   "clip_blamp2": 1.23,
+   "clip_blamp4": 3.9,
+   "guard": 0.8,
+   "sanitize": 0.94,
+   "table_adaa": 2.82,
+   "tanh": 6.13,
+   "tanh_adaa": 4.69,
+   "what": "nonlinear"
+  }
+ ],
+ "filters": {
+  "butter8/16x/44100": {
+   "down_alias_rejection_db": 16.71839869541206,
+   "down_attenuation_above_nyquist_plus_2k_db": 16.576705687472423,
+   "down_attenuation_at_nyquist_db": 10.781724338205771,
+   "group_delay_samples": {
+    "100": 3.778093932759515,
+    "1000": 3.7817948300023425,
+    "10000": 4.242663410553625,
+    "15000": 5.438562440055692,
+    "20000": 6.210706993585772,
+    "5000": 3.8758973798343868
+   },
+   "passband_dev_db_at_18k": -3.0427009156523503,
+   "passband_dev_db_at_20k": -10.322217272965888,
+   "passband_ripple_db_0_20k": 10.320446085191318,
+   "up_image_rejection_db": 16.71839869541206
+  },
+  "butter8/16x/48000": {
+   "down_alias_rejection_db": 27.11937330965363,
+   "down_attenuation_above_nyquist_plus_2k_db": 21.946571425186367,
+   "down_attenuation_at_nyquist_db": 16.41746158344712,
+   "group_delay_samples": {
+    "100": 4.113745269913848,
+    "1000": 4.117765306349914,
+    "10000": 4.618500552273569,
+    "15000": 5.918622650904581,
+    "20000": 6.754764278123427,
+    "5000": 4.219987921254869
+   },
+   "passband_dev_db_at_18k": -3.0442754750409975,
+   "passband_dev_db_at_20k": -10.318310413800283,
+   "passband_ripple_db_0_20k": 10.31594141708422,
+   "up_image_rejection_db": 27.11937330965363
+  },
+  "butter8/2x/44100": {
+   "down_alias_rejection_db": 25.41504916751604,
+   "down_attenuation_above_nyquist_plus_2k_db": 25.16586665898705,
+   "down_attenuation_at_nyquist_db": 15.347117519383765,
+   "group_delay_samples": {
+    "100": 3.190527835026471,
+    "1000": 3.1967260987269226,
+    "10000": 3.954085612257118,
+    "15000": 5.738944758114256,
+    "20000": 8.594860442154598,
+    "5000": 3.3539315848111713
+   },
+   "passband_dev_db_at_18k": -2.333178925921525,
+   "passband_dev_db_at_20k": -12.439213494746959,
+   "passband_ripple_db_0_20k": 12.438998479029282,
+   "up_image_rejection_db": 25.41504916751604
+  },
+  "butter8/2x/48000": {
+   "down_alias_rejection_db": 41.560526896926206,
+   "down_attenuation_above_nyquist_plus_2k_db": 32.2817742542001,
+   "down_attenuation_at_nyquist_db": 23.177972819059406,
+   "group_delay_samples": {
+    "100": 3.576664761138045,
+    "1000": 3.5830601475414974,
+    "10000": 4.3618597722282475,
+    "15000": 6.2003017561510205,
+    "20000": 8.868187562989382,
+    "5000": 3.745103618838281
+   },
+   "passband_dev_db_at_18k": -2.4552566631389388,
+   "passband_dev_db_at_20k": -12.015528362868142,
+   "passband_ripple_db_0_20k": 12.015313050476049,
+   "up_image_rejection_db": 41.560526896926206
+  },
+  "butter8/4x/44100": {
+   "down_alias_rejection_db": 18.322102848656286,
+   "down_attenuation_above_nyquist_plus_2k_db": 18.161028608377016,
+   "down_attenuation_at_nyquist_db": 11.634938113078704,
+   "group_delay_samples": {
+    "100": 3.6414813717961967,
+    "1000": 3.645873607592636,
+    "10000": 4.183720025207889,
+    "15000": 5.516470081541532,
+    "20000": 6.692387722276865,
+    "5000": 3.7571810539414723
+   },
+   "passband_dev_db_at_18k": -2.8870539231592476,
+   "passband_dev_db_at_20k": -10.723220094563867,
+   "passband_ripple_db_0_20k": 10.723068519616985,
+   "up_image_rejection_db": 18.322102848656286
+  },
+  "butter8/4x/48000": {
+   "down_alias_rejection_db": 29.77432385975579,
+   "down_attenuation_above_nyquist_plus_2k_db": 23.901470446206595,
+   "down_attenuation_at_nyquist_db": 17.72331753634375,
+   "group_delay_samples": {
+    "100": 3.9883931728891335,
+    "1000": 3.9930531094451,
+    "10000": 4.5647981815661,
+    "15000": 5.990487845730968,
+    "20000": 7.193503060999016,
+    "5000": 4.111187635840906
+   },
+   "passband_dev_db_at_18k": -2.913508458168233,
+   "passband_dev_db_at_20k": -10.652924944787898,
+   "passband_ripple_db_0_20k": 10.652280518368798,
+   "up_image_rejection_db": 29.77432385975579
+  },
+  "butter8/8x/44100": {
+   "down_alias_rejection_db": 17.020569765438506,
+   "down_attenuation_above_nyquist_plus_2k_db": 16.875340734380416,
+   "down_attenuation_at_nyquist_db": 10.943195316585882,
+   "group_delay_samples": {
+    "100": 3.7509288736461674,
+    "1000": 3.7547726768170686,
+    "10000": 4.23131349701275,
+    "15000": 5.454422479565394,
+    "20000": 6.303373957272987,
+    "5000": 3.8524187267026067
+   },
+   "passband_dev_db_at_18k": -3.0122283861369956,
+   "passband_dev_db_at_20k": -10.398396672681583,
+   "passband_ripple_db_0_20k": 10.398256831171064,
+   "up_image_rejection_db": 17.020569765438506
+  },
+  "butter8/8x/48000": {
+   "down_alias_rejection_db": 27.62057250378827,
+   "down_attenuation_above_nyquist_plus_2k_db": 22.31809294805614,
+   "down_attenuation_at_nyquist_db": 16.666440800169724,
+   "group_delay_samples": {
+    "100": 4.088796683196817,
+    "1000": 4.092948288688906,
+    "10000": 4.608098405115015,
+    "15000": 5.933210245188093,
+    "20000": 6.839690403993397,
+    "5000": 4.198432532409545
+   },
+   "passband_dev_db_at_18k": -3.018589387280458,
+   "passband_dev_db_at_20k": -10.382403904822816,
+   "passband_ripple_db_0_20k": 10.381801680879443,
+   "up_image_rejection_db": 27.62057250378827
+  },
+  "fast/16x/44100": {
+   "down_alias_rejection_db": 74.99471331220809,
+   "down_attenuation_above_nyquist_plus_2k_db": 70.09822420259405,
+   "down_attenuation_at_nyquist_db": 3.0103007597631697,
+   "group_delay_samples": {
+    "100": 4.411521567808831,
+    "1000": 4.418577467855868,
+    "10000": 5.279597263762428,
+    "15000": 7.121406234594861,
+    "20000": 15.427778826023362,
+    "5000": 4.59767921962394
+   },
+   "passband_dev_db_at_18k": -2.1583088508545774e-08,
+   "passband_dev_db_at_20k": -4.100591307946078e-07,
+   "passband_ripple_db_0_20k": 4.0817283272812136e-07,
+   "up_image_rejection_db": 74.99471331220995
+  },
+  "fast/16x/48000": {
+   "down_alias_rejection_db": 74.99471331220809,
+   "down_attenuation_above_nyquist_plus_2k_db": 59.532040082851914,
+   "down_attenuation_at_nyquist_db": 3.0103007597631697,
+   "group_delay_samples": {
+    "100": 4.411510476484326,
+    "1000": 4.417464685860371,
+    "10000": 5.1198166844939506,
+    "15000": 6.473310126762954,
+    "20000": 10.738047392330676,
+    "5000": 4.567500040760933
+   },
+   "passband_dev_db_at_18k": -7.797705450484272e-08,
+   "passband_dev_db_at_20k": -6.406425683327312e-08,
+   "passband_ripple_db_0_20k": 4.067506261201649e-07,
+   "up_image_rejection_db": 74.99471331220995
+  },
+  "fast/2x/44100": {
+   "down_alias_rejection_db": 78.19241488223055,
+   "down_attenuation_above_nyquist_plus_2k_db": 71.78901538893994,
+   "down_attenuation_at_nyquist_db": 3.010299956639818,
+   "group_delay_samples": {
+    "100": 2.817400411951658,
+    "1000": 2.8239211543501894,
+    "10000": 3.629486648800631,
+    "15000": 5.395277380009204,
+    "20000": 13.581897487333299,
+    "5000": 2.9899353016371277
+   },
+   "passband_dev_db_at_18k": -6.514060988514242e-09,
+   "passband_dev_db_at_20k": -1.3169617057442794e-07,
+   "passband_ripple_db_0_20k": 1.3169608158514864e-07,
+   "up_image_rejection_db": 78.19241488223055
+  },
+  "fast/2x/48000": {
+   "down_alias_rejection_db": 78.19241488223055,
+   "down_attenuation_above_nyquist_plus_2k_db": 59.52216700471858,
+   "down_attenuation_at_nyquist_db": 3.010299956639818,
+   "group_delay_samples": {
+    "100": 2.8173901630336786,
+    "1000": 2.822892669424012,
+    "10000": 3.478701728056573,
+    "15000": 4.7692424323176965,
+    "20000": 8.936815801891498,
+    "5000": 2.961896495418235
+   },
+   "passband_dev_db_at_18k": -6.284349507645285e-08,
+   "passband_dev_db_at_20k": -2.936318573796494e-08,
+   "passband_ripple_db_0_20k": 1.3169608158514864e-07,
+   "up_image_rejection_db": 78.19241488223055
+  },
+  "fast/4x/44100": {
+   "down_alias_rejection_db": 78.19241946873402,
+   "down_attenuation_above_nyquist_plus_2k_db": 71.78901838928473,
+   "down_attenuation_at_nyquist_db": 3.0103001615207345,
+   "group_delay_samples": {
+    "100": 3.886933627516792,
+    "1000": 3.89394180040629,
+    "10000": 4.750146041356506,
+    "15000": 6.585750901255698,
+    "20000": 14.883195117380748,
+    "5000": 4.071883944062254
+   },
+   "passband_dev_db_at_18k": -8.603261824266798e-09,
+   "passband_dev_db_at_20k": -1.3383278064602197e-07,
+   "passband_ripple_db_0_20k": 1.3369359049421072e-07,
+   "up_image_rejection_db": 78.19241946872653
+  },
+  "fast/4x/48000": {
+   "down_alias_rejection_db": 78.19246904605104,
+   "down_attenuation_above_nyquist_plus_2k_db": 59.52216948910649,
+   "down_attenuation_at_nyquist_db": 3.0103001615207345,
+   "group_delay_samples": {
+    "100": 3.886922611283808,
+    "1000": 3.892836534306601,
+    "10000": 4.591129451315889,
+    "15000": 5.9394100072968286,
+    "20000": 10.196678634306105,
+    "5000": 4.0418934155798825
+   },
+   "passband_dev_db_at_18k": -6.312832655365922e-08,
+   "passband_dev_db_at_20k": -3.143374853675606e-08,
+   "passband_ripple_db_0_20k": 1.335240366504684e-07,
+   "up_image_rejection_db": 78.19246904603753
+  },
+  "fast/8x/44100": {
+   "down_alias_rejection_db": 78.19241957931884,
+   "down_attenuation_above_nyquist_plus_2k_db": 71.80666693791734,
+   "down_attenuation_at_nyquist_db": 3.0103001761183856,
+   "group_delay_samples": {
+    "100": 4.286895198551848,
+    "1000": 4.293947426680517,
+    "10000": 5.154598754313785,
+    "15000": 6.995939002508836,
+    "20000": 15.301648477154751,
+    "5000": 4.472960075214772
+   },
+   "passband_dev_db_at_18k": -9.113639575558248e-09,
+   "passband_dev_db_at_20k": -1.350462251746163e-07,
+   "passband_ripple_db_0_20k": 1.3490665371326063e-07,
+   "up_image_rejection_db": 78.19241957929218
+  },
+  "fast/8x/48000": {
+   "down_alias_rejection_db": 78.19246962474341,
+   "down_attenuation_above_nyquist_plus_2k_db": 59.53203862909652,
+   "down_attenuation_at_nyquist_db": 3.0103001761183856,
+   "group_delay_samples": {
+    "100": 4.286884112890379,
+    "1000": 4.29283522259296,
+    "10000": 4.9948763597324914,
+    "15000": 6.347974823220284,
+    "20000": 10.612154376489343,
+    "5000": 4.442795375912586
+   },
+   "passband_dev_db_at_18k": -6.432113020695915e-08,
+   "passband_dev_db_at_20k": -3.1690946887835045e-08,
+   "passband_ripple_db_0_20k": 1.3424112213758008e-07,
+   "up_image_rejection_db": 78.1924696247304
+  },
+  "reference/16x/44100": {
+   "down_alias_rejection_db": 130.0158090625045,
+   "down_attenuation_above_nyquist_plus_2k_db": 116.84022796924127,
+   "down_attenuation_at_nyquist_db": 3.010299956658896,
+   "group_delay_samples": {
+    "100": 7.056895250421208,
+    "1000": 7.068237052137598,
+    "10000": 8.452573578521827,
+    "15000": 11.413873456675994,
+    "20000": 24.680748018059038,
+    "5000": 7.3561471524103945
+   },
+   "passband_dev_db_at_18k": -7.569380207872275e-13,
+   "passband_dev_db_at_20k": -9.493158836556332e-13,
+   "passband_ripple_db_0_20k": 9.508268820215926e-13,
+   "up_image_rejection_db": 130.01580906342275
+  },
+  "reference/16x/48000": {
+   "down_alias_rejection_db": 130.0158090625045,
+   "down_attenuation_above_nyquist_plus_2k_db": 96.21422000938085,
+   "down_attenuation_at_nyquist_db": 3.010299956658896,
+   "group_delay_samples": {
+    "100": 7.056877422038164,
+    "1000": 7.06644833924535,
+    "10000": 8.195647681876531,
+    "15000": 10.372035505162785,
+    "20000": 17.216715392666327,
+    "5000": 7.307631101690883
+   },
+   "passband_dev_db_at_18k": -4.1948244795069e-13,
+   "passband_dev_db_at_20k": -6.030261090846764e-13,
+   "passband_ripple_db_0_20k": 9.508268820215926e-13,
+   "up_image_rejection_db": 130.01580906342275
+  },
+  "reference/2x/44100": {
+   "down_alias_rejection_db": 130.01580845749996,
+   "down_attenuation_above_nyquist_plus_2k_db": 116.74498867490307,
+   "down_attenuation_at_nyquist_db": 3.0102999566398045,
+   "group_delay_samples": {
+    "100": 4.548124855334671,
+    "1000": 4.558642942764856,
+    "10000": 5.8576690556185556,
+    "15000": 8.702186233318905,
+    "20000": 21.785571895491717,
+    "5000": 4.8264110836658025
+   },
+   "passband_dev_db_at_18k": -6.764855578633466e-13,
+   "passband_dev_db_at_20k": -8.679144000503804e-13,
+   "passband_ripple_db_0_20k": 8.80430976963195e-13,
+   "up_image_rejection_db": 130.01580845749996
+  },
+  "reference/2x/48000": {
+   "down_alias_rejection_db": 130.01580845749996,
+   "down_attenuation_above_nyquist_plus_2k_db": 96.19817148922438,
+   "down_attenuation_at_nyquist_db": 3.0102999566398045,
+   "group_delay_samples": {
+    "100": 4.548108323581467,
+    "1000": 4.556983979314585,
+    "10000": 5.6145757034731405,
+    "15000": 7.694218240212649,
+    "20000": 14.389874881948344,
+    "5000": 4.78118876022442
+   },
+   "passband_dev_db_at_18k": -4.0308888101928337e-13,
+   "passband_dev_db_at_20k": -5.281300091823663e-13,
+   "passband_ripple_db_0_20k": 8.80430976963195e-13,
+   "up_image_rejection_db": 130.01580845749996
+  },
+  "reference/4x/44100": {
+   "down_alias_rejection_db": 130.015808518212,
+   "down_attenuation_above_nyquist_plus_2k_db": 116.74498867543561,
+   "down_attenuation_at_nyquist_db": 3.0102999566530904,
+   "group_delay_samples": {
+    "100": 6.221240711201407,
+    "1000": 6.232514876874388,
+    "10000": 7.610031794431031,
+    "15000": 10.562559516371868,
+    "20000": 23.81683793801486,
+    "5000": 6.518781929357365
+   },
+   "passband_dev_db_at_18k": -6.804806287962105e-13,
+   "passband_dev_db_at_20k": -8.658239305310493e-13,
+   "passband_ripple_db_0_20k": 8.785023220300884e-13,
+   "up_image_rejection_db": 130.01580852137164
+  },
+  "reference/4x/48000": {
+   "down_alias_rejection_db": 130.015808518212,
+   "down_attenuation_above_nyquist_plus_2k_db": 96.19817148978254,
+   "down_attenuation_at_nyquist_db": 3.0102999566530904,
+   "group_delay_samples": {
+    "100": 6.221222989221724,
+    "1000": 6.230736814927998,
+    "10000": 7.354187205977117,
+    "15000": 9.523201711650472,
+    "20000": 16.357337119911488,
+    "5000": 6.470533140415985
+   },
+   "passband_dev_db_at_18k": -4.040532084858367e-13,
+   "passband_dev_db_at_20k": -5.294157791377707e-13,
+   "passband_ripple_db_0_20k": 8.775379945635349e-13,
+   "up_image_rejection_db": 130.01580852137164
+  },
+  "reference/8x/44100": {
+   "down_alias_rejection_db": 130.01580902499182,
+   "down_attenuation_above_nyquist_plus_2k_db": 116.77668783396061,
+   "down_attenuation_at_nyquist_db": 3.0102999566589,
+   "group_delay_samples": {
+    "100": 6.776783089221173,
+    "1000": 6.788117402266688,
+    "10000": 8.171703318074357,
+    "15000": 11.132050727030974,
+    "20000": 24.39758239728066,
+    "5000": 7.075845837774383
+   },
+   "passband_dev_db_at_18k": -7.611692535486351e-13,
+   "passband_dev_db_at_20k": -9.502802111221865e-13,
+   "passband_ripple_db_0_20k": 9.517912094881461e-13,
+   "up_image_rejection_db": 130.01580902483187
+  },
+  "reference/8x/48000": {
+   "down_alias_rejection_db": 130.01580902499182,
+   "down_attenuation_above_nyquist_plus_2k_db": 96.21422000934447,
+   "down_attenuation_at_nyquist_db": 3.0102999566589,
+   "group_delay_samples": {
+    "100": 6.776765272439131,
+    "1000": 6.786329868118628,
+    "10000": 7.914895840449996,
+    "15000": 10.0904805942846,
+    "20000": 16.93402973121071,
+    "5000": 7.027359301537217
+   },
+   "passband_dev_db_at_18k": -4.2141110288379673e-13,
+   "passband_dev_db_at_20k": -6.065619764620388e-13,
+   "passband_ripple_db_0_20k": 9.517912094881461e-13,
+   "up_image_rejection_db": 130.01580902483187
+  },
+  "standard/16x/44100": {
+   "down_alias_rejection_db": 104.10411297524149,
+   "down_attenuation_above_nyquist_plus_2k_db": 94.42715348280419,
+   "down_attenuation_at_nyquist_db": 3.0102999583063443,
+   "group_delay_samples": {
+    "100": 5.810862879647182,
+    "1000": 5.8200685555713845,
+    "10000": 6.9433973290839015,
+    "15000": 9.345547368742354,
+    "20000": 20.1263970367254,
+    "5000": 6.053738330606577
+   },
+   "passband_dev_db_at_18k": -6.017737953903794e-11,
+   "passband_dev_db_at_20k": -3.414093395096154e-10,
+   "passband_ripple_db_0_20k": 3.403777015485164e-10,
+   "up_image_rejection_db": 104.10411297558105
+  },
+  "standard/16x/48000": {
+   "down_alias_rejection_db": 104.10411506168849,
+   "down_attenuation_above_nyquist_plus_2k_db": 77.88324598893294,
+   "down_attenuation_at_nyquist_db": 3.0102999583063443,
+   "group_delay_samples": {
+    "100": 5.8108484090412995,
+    "1000": 5.818616733720925,
+    "10000": 6.7349470654226025,
+    "15000": 8.50046306483273,
+    "20000": 14.054607700216971,
+    "5000": 6.014364318747539
+   },
+   "passband_dev_db_at_18k": -1.6131366293399837e-10,
+   "passband_dev_db_at_20k": -3.2579449871376073e-10,
+   "passband_ripple_db_0_20k": 3.403777015485164e-10,
+   "up_image_rejection_db": 104.10411506135496
+  },
+  "standard/2x/44100": {
+   "down_alias_rejection_db": 104.10411165401524,
+   "down_attenuation_above_nyquist_plus_2k_db": 94.35248927554974,
+   "down_attenuation_at_nyquist_db": 3.0102999566398116,
+   "group_delay_samples": {
+    "100": 3.6826274071083107,
+    "1000": 3.6911461465099484,
+    "10000": 4.743341233170881,
+    "15000": 7.048141663222095,
+    "20000": 17.67605734435929,
+    "5000": 3.9080192132705407
+   },
+   "passband_dev_db_at_18k": -5.910026511919529e-11,
+   "passband_dev_db_at_20k": -3.3760294001077043e-10,
+   "passband_ripple_db_0_20k": 3.3761297470180005e-10,
+   "up_image_rejection_db": 104.10411165401524
+  },
+  "standard/2x/48000": {
+   "down_alias_rejection_db": 104.10411165401524,
+   "down_attenuation_above_nyquist_plus_2k_db": 77.87026708372913,
+   "down_attenuation_at_nyquist_db": 3.0102999566398116,
+   "group_delay_samples": {
+    "100": 3.682614017835461,
+    "1000": 3.6898025290793157,
+    "10000": 4.546423506612579,
+    "15000": 6.231288959621452,
+    "20000": 11.661224696397161,
+    "5000": 3.8713918069309634
+   },
+   "passband_dev_db_at_18k": -1.5873022965105453e-10,
+   "passband_dev_db_at_20k": -3.239156673663558e-10,
+   "passband_ripple_db_0_20k": 3.3761297470180005e-10,
+   "up_image_rejection_db": 104.10411165401524
+  },
+  "standard/4x/44100": {
+   "down_alias_rejection_db": 104.10411186617324,
+   "down_attenuation_above_nyquist_plus_2k_db": 94.35248932773786,
+   "down_attenuation_at_nyquist_db": 3.0102999582879364,
+   "group_delay_samples": {
+    "100": 5.053623786314142,
+    "1000": 5.062763824537391,
+    "10000": 6.1794732235692935,
+    "15000": 8.57310501971998,
+    "20000": 19.34171618137254,
+    "5000": 5.294839023700345
+   },
+   "passband_dev_db_at_18k": -5.965904368568579e-11,
+   "passband_dev_db_at_20k": -3.401852602718163e-10,
+   "passband_ripple_db_0_20k": 3.3978271150162963e-10,
+   "up_image_rejection_db": 104.10411186586154
+  },
+  "standard/4x/48000": {
+   "down_alias_rejection_db": 104.1041142443059,
+   "down_attenuation_above_nyquist_plus_2k_db": 77.87026712462392,
+   "down_attenuation_at_nyquist_db": 3.0102999582879364,
+   "group_delay_samples": {
+    "100": 5.05360941898598,
+    "1000": 5.061322339060401,
+    "10000": 5.97207268611722,
+    "15000": 7.7304294857895,
+    "20000": 13.274330893104585,
+    "5000": 5.255724398996487
+   },
+   "passband_dev_db_at_18k": -1.6022783020663928e-10,
+   "passband_dev_db_at_20k": -3.25502628933873e-10,
+   "passband_ripple_db_0_20k": 3.3978271150162963e-10,
+   "up_image_rejection_db": 104.10411424401852
+  },
+  "standard/8x/44100": {
+   "down_alias_rejection_db": 104.10411297504417,
+   "down_attenuation_above_nyquist_plus_2k_db": 94.3773442932229,
+   "down_attenuation_at_nyquist_db": 3.010299958293738,
+   "group_delay_samples": {
+    "100": 5.609166164249506,
+    "1000": 5.61836634984878,
+    "10000": 6.74114474689802,
+    "15000": 9.142596229358075,
+    "20000": 19.922460626101277,
+    "5000": 5.8519029319917255
+   },
+   "passband_dev_db_at_18k": -5.973630796392486e-11,
+   "passband_dev_db_at_20k": -3.402695744179771e-10,
+   "passband_ripple_db_0_20k": 3.398328565298924e-10,
+   "up_image_rejection_db": 104.10411297541465
+  },
+  "standard/8x/48000": {
+   "down_alias_rejection_db": 104.10411424543045,
+   "down_attenuation_above_nyquist_plus_2k_db": 77.88324598886433,
+   "down_attenuation_at_nyquist_db": 3.010299958293738,
+   "group_delay_samples": {
+    "100": 5.609151702133802,
+    "1000": 5.616915392152502,
+    "10000": 6.532781320371821,
+    "15000": 8.29770836805983,
+    "20000": 13.85102349871886,
+    "5000": 5.812550560006154
+   },
+   "passband_dev_db_at_18k": -1.6024808108343726e-10,
+   "passband_dev_db_at_20k": -3.25575274936356e-10,
+   "passband_ripple_db_0_20k": 3.398328565298924e-10,
+   "up_image_rejection_db": 104.10411424528414
+  }
+ }
+}

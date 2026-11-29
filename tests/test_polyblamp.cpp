@@ -131,7 +131,7 @@ static void topologySwitch() {
                 const bool was = th > 0 ? xp > th : xp < th, is = th > 0 ? x > th : x < th;
                 if (was != is) {
                     const double d = blamp::crossing(xp, x, th), ds = (is ? g2 - 1 : 1 - g2) * mu;
-                    if (mode == 1) c.addCorner(d, ds); else if (mode == 2) c.addCornerAuto(d);
+                    if (mode == 1) c.addCorner(d, ds); else if (mode == 2) c.addCornerAuto(d); else if (mode == 3) c.addCornerFit();
                 }
             }
             xp = x;
@@ -141,11 +141,12 @@ static void topologySwitch() {
         }
         return y;
     };
-    const auto t = run(0), e = run(1), a = run(2);
-    const double triv = aliasingDb(t, f0), ex = aliasingDb(e, f0), au = aliasingDb(a, f0);
-    std::printf("  topology switch (gain 1 -> 0.25): uncorrected %.1f dB, explicit %.1f dB, measured %.1f dB\n", triv, ex, au);
+    const auto t = run(0), e = run(1), a = run(2), ft = run(3);
+    const double triv = aliasingDb(t, f0), ex = aliasingDb(e, f0), au = aliasingDb(a, f0), fi = aliasingDb(ft, f0);
+    std::printf("  topology switch (gain 1 -> 0.25): uncorrected %.1f dB, explicit %.1f dB, measured slope %.1f dB, fitted time and slope %.1f dB\n", triv, ex, au, fi);
     CHECK(ex < triv - 8, "switch explicit: %.1f vs %.1f dB", ex, triv);
     CHECK(au < triv - 8 && std::abs(au - ex) < 3, "switch measured: %.1f vs explicit %.1f dB", au, ex);
+    CHECK(fi < triv - 6, "switch fitted: %.1f vs %.1f dB", fi, triv);
 }
 
 static void stepCorrection() {
