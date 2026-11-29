@@ -213,8 +213,17 @@ def main():
     if args.check:
         with open(args.check) as f:
             have = f.read()
-        if have != text:
-            print(f"{args.check} is stale: regenerate with --emit", file=sys.stderr)
+        # same structure, and every number equal to 1e-12 relative (another numpy/scipy may round the last digit differently)
+        import re
+        num = re.compile(r"-?\d+\.?\d*(?:[eE][-+]?\d+)?")
+        if num.sub("#", have) != num.sub("#", text):
+            print(f"{args.check} is stale (structure differs): regenerate with --emit", file=sys.stderr)
+            return 1
+        # coefficients (17 digits) to 1e-12 relative; the 3-decimal attenuations to their last printed digit
+        bad = [(a, b) for a, b in zip(num.findall(have), num.findall(text))
+               if abs(float(a) - float(b)) > (1e-12 * abs(float(b)) if len(b.split(".")[-1]) > 6 else 0.0015)]
+        if bad:
+            print(f"{args.check} is stale ({len(bad)} numbers differ, e.g. {bad[0][0]} vs {bad[0][1]}): regenerate with --emit", file=sys.stderr)
             return 1
         print(f"{args.check} is up to date")
     if not args.emit and not args.check:
