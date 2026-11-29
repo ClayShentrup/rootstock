@@ -12,8 +12,8 @@
 //              guard-tanh (a tanh chain with a DivergenceGuard; NaNs in the input trip it)
 //   rs_measure taper <xm> <ym> <n>               -> n+1 values then n+1 slopes of AudioTaper(xm, ym) over [0, 1]
 //   rs_measure glide <onepole|linear> <seconds> <cadence> <rate> <n>  -> n values of a 0 -> 1 move, then n rebuild flags
-//   rs_measure jfet <smooth|fast|level1>         stdin (vgs, vds) pairs -> stdout (id, gm, gds) triples, the J201 cards
-//   rs_measure process jfet-cs model=smooth|fast|level1 vdd= rd= rs= bypass=0|1 [z= vst=: override the smooth card's]
+//   rs_measure jfet <smooth|fast|measured|measured-fast|level1>  stdin (vgs, vds) pairs -> stdout (id, gm, gds) triples, the J201 cards
+//   rs_measure process jfet-cs model=smooth|fast|measured|measured-fast|level1 vdd= rd= rs= bypass=0|1 [z= vst=: override the smooth card's]
 //       a J201 common-source stage, solved exactly each sample (memoryless: bypassed = source held at its quiescent
 //       voltage); stdin = the gate voltage (biased at 0 V), stdout = the drain voltage
 #include <rootstock/dsp.h>
@@ -133,11 +133,15 @@ static int cmdJfet(int argc, char** argv) {
     const std::string m = argv[2];
     const ParkerSkellern ps(j201::kSmooth);
     const ShichmanHodges l1(j201::kLevel1);
+    const ParkerSkellern pm(j201::kMeasured);
     static const FastParkerSkellern<j201::Smooth> fs;
+    static const FastParkerSkellern<j201::Measured> fm;
     const std::vector<double> x = readAll();
     std::vector<double> y;
     for (size_t i = 0; i + 1 < x.size(); i += 2) {
-        const JfetEval e = m == "smooth" ? ps.eval(x[i], x[i + 1]) : m == "fast" ? fs.eval(x[i], x[i + 1]) : l1.eval(x[i], x[i + 1]);
+        const double g = x[i], d = x[i + 1];
+        const JfetEval e = m == "smooth" ? ps.eval(g, d) : m == "fast" ? fs.eval(g, d) : m == "measured" ? pm.eval(g, d)
+                         : m == "measured-fast" ? fm.eval(g, d) : l1.eval(g, d);
         y.insert(y.end(), {e.id, e.gm, e.gds});
     }
     writeAll(y);
@@ -219,10 +223,13 @@ static int cmdProcess(int argc, char** argv) {
         ParkerSkellernParams card = j201::kSmooth;   // optional overrides, for the knee and subthreshold studies
         card.z = num("z", card.z); card.vst = num("vst", card.vst);
         static const FastParkerSkellern<j201::Smooth> fast;
+        static const FastParkerSkellern<j201::Measured> measuredFast;
         const std::string m = str("model", "smooth");
-        const ParkerSkellern exact(card);
+        const ParkerSkellern exact(card), measured(j201::kMeasured);
         if (m == "smooth") run(exact);
         else if (m == "fast") run(fast);
+        else if (m == "measured") run(measured);
+        else if (m == "measured-fast") run(measuredFast);
         else { const ShichmanHodges l1(j201::kLevel1); run(l1); }
     }
     else { std::fprintf(stderr, "unknown processor %s\n", name.c_str()); return 2; }

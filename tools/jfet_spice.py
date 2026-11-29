@@ -10,8 +10,9 @@
                                                         softplusSquaredIntegral()
 
 The sweeps drive the channel alone (the card's gate diode made negligible, GMIN 1e-30, no ohmic resistances), so the
-drain current is the model's equation evaluated by ngspice. Two cards: the J201 channel from hardware/spice/j201_ps.lib
-(J201XC) and a deliberately general one (P != Q, MVST, a soft knee, a low XI) so every term of the model is exercised.
+drain current is the model's equation evaluated by ngspice. Three cards: the J201 channel from hardware/spice/j201_ps.lib
+(J201XC), the measured-knee J201 (J201MXC), and a deliberately general one (P != Q, MVST, a soft knee, a low XI) so every
+term of the model is exercised.
 """
 import argparse, os, re, subprocess, sys, tempfile
 from fractions import Fraction as Fr
@@ -26,11 +27,12 @@ VDS = [-2.0, -0.3, -0.05, 0.0, 0.02, 0.1, 0.3, 0.6, 1.0, 3.0, 10.0, 25.0]
 KEYS = ("beta", "vto", "lambda", "vst", "mvst", "p", "q", "z", "xi", "vbi")
 
 
-def j201_card():
-    """the J201 channel's parameters, read from the .model J201XC line of j201_ps.lib"""
+def j201_card(name="J201XC"):
+    """a J201 channel's parameters, read from a .model line of j201_ps.lib (J201XC: the smooth card; J201MXC: the
+    measured knee)"""
     text = open(LIB).read()
-    m = re.search(r"^\.model\s+J201XC\s+NJF\s*\((.*?)\)", text, re.M | re.I | re.S)
-    if not m: sys.exit(f"no .model J201XC in {LIB}")
+    m = re.search(rf"^\.model\s+{name}\s+NJF\s*\((.*?)\)", text, re.M | re.I | re.S)
+    if not m: sys.exit(f"no .model {name} in {LIB}")
     kv = dict((k.lower(), v) for k, v in re.findall(r"(\w+)\s*=\s*([-+.\w]+)", m.group(1).replace("\n+", " ")))
     def num(s):
         s = s.lower(); mult = {"f": 1e-15, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3}
@@ -108,7 +110,7 @@ def main():
             sys.exit(0 if ok else 1)
         for name, c in (("li2", li2), ("li3", li3)): print(name, ", ".join(repr(x) for x in c))
         return
-    sets = [("J201", j201_card()), ("General", GENERAL)]
+    sets = [("J201", j201_card()), ("General", GENERAL), ("J201M", j201_card("J201MXC"))]
     sets = [(n, c, sweep(c)) for n, c in sets]
     if a.reference:
         open(a.reference, "w").write(header(sets) + "\n")
@@ -126,9 +128,11 @@ def main():
         # the numpy twin (hardware/spice/j201_ps.py) against the same sweeps, above ngspice's -10 Vst cutoff
         sys.path.insert(0, os.path.dirname(LIB))
         import numpy as np, j201_ps
-        v, d, i = np.array(sets[0][2]).T
-        live = ((np.where(d >= 0, v, v - d) - j201_ps.VTO) / j201_ps.VST >= -10) & (np.abs(i) > 1e-18)
-        twin = float(np.max(np.abs(j201_ps.ids(v, d)[live] / i[live] - 1)))
+        twin = 0.0
+        for k, f in ((0, j201_ps.ids), (2, j201_ps.ids_measured)):
+            v, d, i = np.array(sets[k][2]).T
+            live = ((np.where(d >= 0, v, v - d) - j201_ps.VTO) / j201_ps.VST >= -10) & (np.abs(i) > 1e-18)
+            twin = max(twin, float(np.max(np.abs(f(v, d)[live] / i[live] - 1))))
         print(f"hardware/spice/j201_ps.py vs ngspice: worst relative difference {twin:.3g}")
         sys.exit(0 if worst < 1e-9 and twin < 1e-9 else 1)
 

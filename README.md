@@ -22,7 +22,7 @@ safe: no allocation and no locks in any process call, which the unit tests check
 | `rootstock/dsp/zdf.h` | zero-delay feedback: `solveLinearLoop`, `solveLoopLinearImplicit`, `solveLoopNewton`, `KMethodTable`, `solveAdaaLoop` |
 | `rootstock/dsp/knobs.h` | `AudioTaper` (smooth, fixed point, no kink), `reverseLog`, `CustomTaper<N>` (monotone C¹), `Glide` (one-pole or linear, rebuild cadence) |
 | `rootstock/dsp/guards.h` | `sanitize`, `sanitizeBlock`, `isFinite`, `flushDenormal`, `DivergenceGuard` |
-| `rootstock/dsp/jfet.h` | the J201 with a smooth cutoff: `ParkerSkellern` (ngspice's JFET level 2; drain current with exact gm and gds, the saturation current's antiderivative for ADAA), `FastParkerSkellern<Card>` (the same device from two tables: within 3e-7, C1, no exp/log/sqrt/divide; 1.8x level 1 saturated in a Newton chain), `ShichmanHodges` (level 1, for A/B), cards `j201::kSmooth`/`j201::Smooth` and `j201::kLevel1`; ngspice cards in `hardware/spice/j201_ps.lib` |
+| `rootstock/dsp/jfet.h` | the J201 with a smooth cutoff: `ParkerSkellern` (ngspice's JFET level 2; drain current with exact gm and gds, the saturation current's antiderivative for ADAA), `FastParkerSkellern<Card>` (the same device from two tables: within 3e-7, C1, no exp/log/sqrt/divide; 1.8x level 1 saturated in a Newton chain), `ShichmanHodges` (level 1, for A/B), cards `j201::kSmooth`/`j201::Smooth`, `j201::kMeasured`/`j201::Measured` (the knee fitted to the J201's datasheet output curves) and `j201::kLevel1`; ngspice cards in `hardware/spice/j201_ps.lib` |
 | `rootstock/dsp.h` | all of the above |
 
 ## Using it in an amp
