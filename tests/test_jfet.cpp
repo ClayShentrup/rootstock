@@ -306,6 +306,7 @@ static void realtime() {
 int main() {
     matchesSpice("J201", kJ201Card, kJ201Spice);
     matchesSpice("general card", kGeneralCard, kGeneralSpice);
+    matchesSpice("J201 measured knee", kJ201MCard, kJ201MSpice);
     derivativesAreExact("Parker-Skellern J201", ParkerSkellern(j201::kSmooth));
     derivativesAreExact("Parker-Skellern general", ParkerSkellern(cardFrom(kGeneralCard)));
     derivativesAreExact("level 1", ShichmanHodges(j201::kLevel1));
@@ -314,6 +315,9 @@ int main() {
     antiderivative();
     fastPath<j201::Smooth>("J201 smooth");
     fastPath<SoftKneeCard>("Z = 10");
+    fastPath<j201::Measured>("J201 measured knee");
+    CHECK(paramsOf<j201::Measured>().z == j201::kMeasured.z && paramsOf<j201::Smooth>().z == j201::kSmooth.z, "card types match the cards");
+    CHECK(cardFrom(kJ201MCard).z == j201::kMeasured.z && cardFrom(kJ201Card).z == j201::kSmooth.z, "the C++ cards match the ngspice cards");
     realtime();
     return finish("jfet");
 }

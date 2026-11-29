@@ -65,6 +65,8 @@ jobs:
         run: ngspice --version | head -2 && python tools/jfet_spice.py --check tests/data/jfet_ngspice.h
       - name: Build the measurement tools
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel --target rs_measure rs_bench
+      - name: The measured knee's fit (from the digitized datasheet curves)
+        run: python tools/fit_j201_knee.py
       - name: Run every measurement script
         run: python tools/measure_all.py
       - uses: actions/upload-artifact@v4

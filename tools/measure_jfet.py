@@ -8,6 +8,7 @@
   aliasing   one J201 common-source stage driven into cutoff by a 2637 Hz tone, sampled at 384 kHz (48 kHz x 8):
              the energy folded below the fundamental, level 1 against the smooth model (and level 1 at 768 kHz)
   fast path  FastParkerSkellern against the exact model: current, stages, aliasing
+  knee       the measured knee (j201::kMeasured) against the smooth card and level 1: shape, stages, aliasing
   cost       ns per drain-current evaluation (rs_bench): level 1, the exact model and the fast path, in a dependent chain
              and in throughput, by regime
 
@@ -142,6 +143,52 @@ def aliasing():
     return out
 
 
+def knee():
+    """the measured knee (j201::kMeasured, Z = 8, fitted to the J201's datasheet output curves) against the smooth card
+    (Z = 0.01, level 1's knee) and level 1: output-curve shape, Hanwell's stages, and aliasing at the triode-knee drives"""
+    out = {"fit": json.load(open(os.path.join(rsm.ROOT, "docs", "measurements", "jfet_knee.json")))["level1_like_z0.01_vs_chosen"]}
+    # the shape: Id / Id(20 V) at Vds = k Vgt
+    shape = {}
+    for vg in (0.0, -0.3):
+        vgt = 0.051704 * np.logaddexp(0, (vg - VTO) / 0.051704)
+        vds = np.array([0.25, 0.5, 1.0, 1.5, 2.0, 3.0]) * vgt
+        row = {}
+        for m in ("level1", "smooth", "measured"):
+            i, _, _ = jfet(m, vg, vds); isat, _, _ = jfet(m, vg, 20.0)
+            row[m] = [round(float(v), 4) for v in i / isat / (1 + LAM * vds) * (1 + LAM * 20)]
+        shape[f"Vgs {vg:+.1f} V (Vgt {vgt:.3f} V), Vds/Vgt = 0.25 0.5 1 1.5 2 3"] = row
+    out["id_over_saturated"] = shape
+    vin = np.linspace(-2.5, 1.5, 4001)
+    st = {}
+    for name, kw in STAGES.items():
+        y = {m: stage(m, vin, **kw) for m in ("level1", "smooth", "measured")}
+        q = {m: float(stage(m, np.zeros(1), **kw)[0]) for m in y}
+        h = 1e-4
+        g = {m: float((stage(m, np.array([h]), **kw)[0] - stage(m, np.array([-h]), **kw)[0]) / (2 * h)) for m in y}
+        d = np.abs(y["measured"] - y["smooth"])
+        st[name] = {"bias_drain_V": q, "small_signal_gain": g,
+                    "measured_vs_smooth_max_abs_mV": float(d.max() * 1e3), "at_vin_V": float(vin[np.argmax(d)]),
+                    "drain_at_vin_V": {m: float(y[m][np.argmax(d)]) for m in y},
+                    "measured_vs_smooth_max_abs_mV_vin_-0.5_to_0.5": float(d[np.abs(vin) <= 0.5].max() * 1e3)}
+    out["stages"] = st
+    al = {}
+    for name, amp in (("V1 (Rd 39k, Rs 1.2k bypassed)", 0.6), ("cold clipper (Rd 68k, Rs 4.7k)", 2.0), ("V2a (Rd 100k, Rs 2.2k)", 0.7)):
+        n, f0 = 1 << 20, 7201
+        x = rsm.periodic_sine(f0, n, amp)
+        row = {}
+        for m in ("level1", "smooth", "measured", "measured-fast"):
+            yy = stage(m, x, **STAGES[name])
+            Y = np.abs(np.fft.rfft(yy[4096:4096 + n])) ** 2
+            img = abs(146 * f0 - n)
+            row[m] = {"alias_below_f0_db_re_total": rsm.alias(yy, f0, n, below_bin=f0),
+                      "alias_db_re_total": rsm.alias(yy, f0, n),
+                      "harmonic_image_1014Hz_db_re_fundamental": float(10 * np.log10(Y[img] / Y[f0] + 1e-300))}
+        al[f"{name}, {amp:g} V peak"] = row
+        print("knee aliasing", name, amp, {m: round(r["alias_below_f0_db_re_total"], 1) for m, r in row.items()}, flush=True)
+    out["aliasing_384k"] = al
+    return out
+
+
 def fast_path():
     """FastParkerSkellern<j201::Smooth> against the exact model: the current on a grid, Hanwell's stage transfer
     curves, and the aliasing of the cutoff-only and knee cases"""
@@ -179,6 +226,8 @@ def main():
     print("vs ngspice:", res["ngspice_level2"])
     res["aliasing_384k"] = aliasing()
     res["fast_path"] = fast_path()
+    res["measured_knee"] = knee()
+    print("measured knee:", json.dumps(res["measured_knee"], indent=1))
     print("fast path:", json.dumps(res["fast_path"], indent=1))
     res["cost_ns"] = cost()
     print("cost:", res["cost_ns"])
