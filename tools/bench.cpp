@@ -76,18 +76,44 @@ int main() {
                     per([&](double x) { return g.check(x, [] {}); }), per([](double x) { return sanitize(x); }));
     }
     {
-        // the J201 drain current with gm and gds: level 1 against the smooth (Parker-Skellern) model, over a sweep that
-        // spends equal time in cutoff, the subthreshold transition and saturation
+        // the J201 drain current with gm and gds. Throughput (independent evaluations) and latency: a dependent chain,
+        // each evaluation's inputs nudged by the previous result, as in a Newton solve. Four regimes.
         const ParkerSkellern ps(j201::kSmooth);
         const ShichmanHodges l1(j201::kLevel1);
-        static double vg[1 << 15], vd[1 << 15];
-        for (int i = 0; i < N; ++i) { vg[i] = -1.2 + 1.4 * std::sin(0.001 * i); vd[i] = 6 + 5.5 * std::sin(0.0037 * i); }
-        auto per = [&](auto&& fn) { return nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += fn(vg[i], vd[i]); sink = acc; }, N); };
-        std::printf("{\"what\":\"jfet\",\"level1_eval\":%.2f,\"smooth_eval\":%.2f,\"smooth_id\":%.2f,\"smooth_sat_integral\":%.2f}\n",
-                    per([&](double a, double b) { const JfetEval e = l1.eval(a, b); return e.id + e.gm + e.gds; }),
-                    per([&](double a, double b) { const JfetEval e = ps.eval(a, b); return e.id + e.gm + e.gds; }),
-                    per([&](double a, double b) { return ps.id(a, b); }),
-                    per([&](double a, double) { return ps.saturationIntegral(a); }));
+        static const FastParkerSkellern<j201::Smooth> fs;
+        static double vg[4096], vd[4096];
+        auto fill = [&](int regime) {
+            for (int i = 0; i < 4096; ++i) {
+                const double p = std::sin(0.0015 * i);
+                if (regime == 0) { vg[i] = -0.3 + 0.1 * p; vd[i] = 15 + 3 * p; }            // saturated
+                else if (regime == 1) { vg[i] = -0.1 + 0.1 * p; vd[i] = 0.4 + 0.3 * p; }    // triode and knee
+                else if (regime == 2) { vg[i] = -0.9 + 0.2 * p; vd[i] = 20; }                // subthreshold
+                else { vg[i] = -1.2 + 1.4 * p; vd[i] = 6 + 5.5 * std::sin(0.0037 * i); }  // everything
+            }
+        };
+        auto chain = [&](auto&& f) {
+            return nsPerSample([&](int n) {
+                double x = 0;
+                for (int i = 0; i < n; ++i) { const int k = i & 4095; const JfetEval e = f(vg[k] + 1e-12 * x, vd[k] + 1e-12 * x); x = e.id + e.gm + e.gds; }
+                sink = x;
+            }, N, 40);
+        };
+        auto thru = [&](auto&& f) {
+            return nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) { const JfetEval e = f(vg[i & 4095], vd[i & 4095]); acc += e.id + e.gm + e.gds; } sink = acc; }, N);
+        };
+        const char* names[4] = {"saturated", "knee", "subthreshold", "sweep"};
+        for (int reg = 0; reg < 4; ++reg) {
+            fill(reg);
+            auto L = [&](double a, double b) { return l1.eval(a, b); };
+            auto E = [&](double a, double b) { return ps.eval(a, b); };
+            auto F = [&](double a, double b) { return fs.eval(a, b); };
+            auto Z = [&](double a, double b) { return JfetEval{a, b, 0}; };
+            std::printf("{\"what\":\"jfet\",\"regime\":\"%s\",\"chain_loop\":%.2f,\"chain_level1\":%.2f,\"chain_exact\":%.2f,"
+                        "\"chain_fast\":%.2f,\"thru_level1\":%.2f,\"thru_exact\":%.2f,\"thru_fast\":%.2f}\n", names[reg],
+                        chain(Z), chain(L), chain(E), chain(F), thru(L), thru(E), thru(F));
+        }
+        std::printf("{\"what\":\"jfet_integral\",\"smooth_sat_integral\":%.2f}\n",
+                    nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += ps.saturationIntegral(vg[i & 4095]); sink = acc; }, N));
     }
     return 0;
 }
