@@ -13,6 +13,7 @@ methods are cited. Methods derived in this project are marked **our method**, wi
 | [Zero-delay feedback](zero-delay-feedback.md) | `zdf.h` | linear and linearly-implicit loop solves, K-method tables, ADAA inside a loop |
 | [Knob laws and glide](knob-laws-and-glide.md) | `knobs.h` | smooth tapers with fixed points and no slope kink; glide with a rebuild cadence |
 | [Guards](guards.md) | `guards.h` | NaN/Inf sanitising and divergence detect-and-reset |
+| [A smooth JFET cutoff](smooth-jfet-cutoff.md) | `jfet.h` | the Parker-Skellern J201 (ngspice level 2): level 1 above threshold, 60 mV/decade below, no curvature corner at Vto; with the ngspice card and the adoption steps for each amp |
 
 ## Our methods
 

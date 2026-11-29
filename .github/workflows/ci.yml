@@ -57,6 +57,12 @@ jobs:
       - run: pip install numpy scipy
       - name: The generated coefficients match their design script
         run: python tools/design_halfband.py --check include/rootstock/dsp/halfband_designs.h
+      - name: The smooth JFET's series coefficients match their generator
+        run: python tools/jfet_spice.py --series --check-header include/rootstock/dsp/jfet.h
+      - name: Install ngspice
+        run: sudo apt-get update && sudo apt-get install -y ngspice
+      - name: ngspice's level-2 J201 still matches the committed sweeps (and the numpy twin)
+        run: ngspice --version | head -2 && python tools/jfet_spice.py --check tests/data/jfet_ngspice.h
       - name: Build the measurement tools
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel --target rs_measure rs_bench
       - name: Run every measurement script

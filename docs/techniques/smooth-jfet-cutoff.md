@@ -1,0 +1,324 @@
+# A smooth JFET cutoff (the Parker-Skellern J201)
+
+**Header:** `rootstock/dsp/jfet.h` (`ParkerSkellern`, `ShichmanHodges`, `JfetEval`; cards `j201::kSmooth`, `j201::kLevel1`)
+**Model cards:** `hardware/spice/j201_ps.lib` (`.model J201`, `.subckt J201X`); the level-1 original, `hardware/spice/j201.lib`;
+a numpy twin for design scripts, `hardware/spice/j201_ps.py`
+**Tools:** `tools/jfet_spice.py` (ngspice sweeps → `tests/data/jfet_ngspice.h`; the generated series coefficients)
+**Measurements:** `tools/measure_jfet.py` → `docs/measurements/jfet.json`
+
+## What it is
+
+A J201 model whose drain current is smooth from deep cutoff through saturation. It runs in ngspice (the JFET's level 2,
+Parker and Skellern's model), and the same equations run in the plug-ins. Above threshold it is the level-1 J201 the amps
+use now, to within 0.11% of the current from a quarter of IDSS up. Below threshold it keeps conducting, at 60 mV per decade,
+as a real JFET does.
+
+## Why: level 1 puts a corner at Vto
+
+All three amps simulate their J201s with SPICE's level-1 JFET (Shichman-Hodges), the vendor card in `j201.lib`:
+
+```
+Id = Beta (Vgs − Vto)² (1 + Lambda Vds)      above threshold, in saturation
+Id = 0                                       at and below Vto
+```
+
+At Vgs = Vto the current and its slope both reach zero, but the curvature jumps from 2 Beta to 0. A real JFET has no such
+corner. Below pinch-off the channel is a potential barrier that the gate lowers, and electrons diffuse over it: the current
+falls exponentially, about a decade per 60 mV in the ideal long-channel device (Sze and Ng, ch. 7). The corner is an artefact
+of the model.
+
+The artefact is audible through aliasing. A function whose second derivative jumps puts out harmonics that fall only as
+1/k³ (18 dB per octave of harmonic number). Oversampling moves the folding frequency, but harmonics far above it remain. The
+UH-20's probe found lines like the 146th harmonic of a 2637 Hz note: 146 × 2637 = 385.0 kHz, which folds at 384 kHz (48 kHz × 8)
+to 1002 Hz, well below the fundamental where nothing masks it. At Volume, Drive and Master 10, this was the dominant source of
+masked-audible aliasing, and 16x oversampling everywhere did not fix it. A circuit-faithful fix removes the corner itself.
+
+## The model
+
+Parker and Skellern's model (1997) replaces the overdrive Vgs − Vto by a softplus of it, and level 1's sharp triode knee by a
+smooth minimum. ngspice implements it as `NJF level=2`. The DC part, with its trapping and self-heating terms off:
+
+```
+Vst  = VST (1 + MVST Vds)
+Vgt  = Vst ln(1 + exp((Vgs − Vto) / Vst))                          the effective overdrive (softplus)
+Vsat = XI (VBI − Vto) Vgt / (XI (VBI − Vto) + Vgt)
+Vdp  = Vds (P/Q) (Vgt / (VBI − Vto))^(P − Q)
+Vdt  = (Vsat/2) [ √((Vdp √(1+Z)/Vsat + 1)² + Z) − √((Vdp √(1+Z)/Vsat − 1)² + Z) ]
+Id   = BETA [ Vgt^Q − (Vgt − Vdt)^Q ] (1 + LAMBDA |Vds|)               Vds < 0: source and drain swap
+```
+
+With P = Q = 2, Vst → 0 and Z → 0 this is level 1 exactly: Vgt becomes max(Vgs − Vto, 0), Vdt becomes min(Vds, Vgt), and
+Id = Beta Vdt (2 Vgt − Vdt) is level 1's triode and saturation laws in one expression.
+
+What the softplus does:
+- **Far above threshold** Vgt = (Vgs − Vto) + Vst ln(1 + e^−x), x = (Vgs − Vto)/Vst. The correction falls exponentially, so
+  level 1's Beta, Vto and Lambda carry over unchanged and the stages' voicing stays.
+- **Below threshold** Id ≈ Beta Vst² exp(2 (Vgs − Vto) / Vst): an exponential with slope factor n kT/q = Vst/2.
+- **Through threshold** it is C-infinity. It is the interpolation ln²(1 + e^(x/2)) of the EKV MOSFET model (Enz,
+  Krummenacher and Vittoz 1995), which joins weak and strong inversion with the right asymptote on both sides. Here it is
+  applied to the JFET's own threshold.
+
+Why level 2 and not level 1 plus a home-made extension: ngspice runs it as a built-in device, so every amp's netlist keeps
+using a stock SPICE model, and the C++ can be checked against ngspice to rounding (below). A behavioural-source extension
+would be a second implementation to keep in step with the first.
+
+## The fit
+
+| Parameter | Value | From |
+|---|---|---|
+| BETA, VTO, LAMBDA | 1.304 mA/V², −0.5961 V, 2.8 m/V | the vendor level-1 card, unchanged |
+| P, Q | 2, 2 | Shockley's square law, as level 1 |
+| VST | 51.704 mV = 2 kT/q at 300 K | n = 1: the ideal JFET subthreshold slope, 59.5 mV/decade |
+| MVST | 0 | no drain-induced barrier lowering in the vendor card to carry over |
+| Z | 0.01 | a knee within 0.33% of IDSS of level 1's (see the knee, below) |
+| XI | 1000 | no early saturation (Vsat = Vgt to 3 × 10⁻⁷) |
+| VBI | 0.5 V | level 1's junction potential Pb |
+
+**Why n = 1.** In a JFET the gate is a junction on the channel itself: there is no oxide between gate and channel to divide
+the gate's control of the barrier, as there is in a MOSFET (where n = 1.2–1.5). In the one-dimensional theory of a fully
+depleted channel the barrier follows the gate one for one, which gives n = 1 and 60 mV/decade. Two-dimensional effects at the
+drain can only raise n, and a larger n would also move the active region further from level 1 (n = 1.25: 3.6% error at 10%
+of IDSS; n = 1.5: 7.1%, against 1.4% at n = 1). So n = 1 is both the physical bound and the closest match.
+
+**Above threshold** (`fit` in the measurements; IDSS = 0.4763 mA at Vds 10 V):
+
+| Quantity | Smooth vs level 1 |
+|---|---|
+| Saturated transfer (Vds 10 V), worst \|ΔId\| anywhere | 0.55% of IDSS, at Vgs = −0.553 V, just above Vto |
+| … relative, where Id ≥ 10% of IDSS | 1.42% |
+| … relative, where Id ≥ 25% of IDSS | 0.11% |
+| gm, where Id ≥ 10% / 25% of IDSS | 1.85% / 0.26% |
+| Output characteristics (Vds 0–20 V, Vgs 0 to −0.5 V), worst \|ΔId\| | 0.43% of IDSS |
+| Current at Vgs = Vto | 1.72 µA (level 1: 0) |
+
+**Against the datasheet** (Fairchild/onsemi J201):
+
+| | Datasheet | Smooth | Level 1 |
+|---|---|---|---|
+| IDSS (Vds 20 V) | 0.2–1.0 mA | 0.489 mA | 0.489 mA |
+| VGS(off) at Id = 10 nA (Vds 20 V) | −0.3 to −1.5 V | −0.747 V | −0.593 V |
+| yfs (Vds 20 V) | ≥ 0.5 mS | 1.64 mS | 1.64 mS |
+| Below threshold | (real conduction) | 59.5 mV/decade | none |
+
+The datasheet's VGS(off) is a current, 10 nA, not an extrapolation. A smooth model reaches it 0.15 V below the square law's
+Vto, as a real device does. The level-1 card can only put it 2.7 mV above Vto.
+
+**Hanwell's stages** (30 V rail; the DC transfer from the gate to the drain):
+
+| Stage | Bias current change | Gain, level 1 → smooth | Transfer error where level 1 conducts ≥ 10% of Iq | Worst anywhere (at cutoff) |
+|---|---|---|---|---|
+| V1 (Rd 39k, Rs 1.2k bypassed) | +0.010% | -39.16 → -39.13 | 67 mV | 108 mV |
+| V2a (Rd 100k, Rs 2.2k) | +0.029% | -29.18 → -29.15 | 136 mV | 224 mV |
+| cold clipper (Rd 68k, Rs 4.7k) | +0.115% | -10.88 → -10.85 | 90 mV | 130 mV |
+
+The stages' bias points move by at most 0.11% of the current, and their gains by under 0.3%. The transfer curves differ only
+at the cutoff edge, which is the point of the change.
+
+## ngspice and the C++
+
+`tools/jfet_spice.py --reference` drives ngspice's own level-2 device on DC sweeps:
+- Vgs from −1.3 to +0.5 V in 20 mV steps;
+- Vds at −2, −0.3, −0.05, 0, 0.02, 0.1, 0.3, 0.6, 1, 3, 10 and 25 V;
+- two cards: the J201 channel, and a deliberately general card (P = 1.7, Q = 2.3, MVST, Z = 0.3, XI = 3) so that every term is
+  exercised.
+
+The C++ matches every point to 2.0 × 10⁻¹² relative (J201; 6 × 10⁻¹⁴ on the general card). That includes reverse mode, where
+the drain acts as the source.
+
+ngspice sets the current to exactly zero below Vgs − Vto = −10 Vst: below −1.113 V for this card, where the current is under
+7.3 fA. The C++ continues the exponential. The difference, a step of 7 fA, is 1.5 × 10⁻¹¹ of IDSS, or 0.7 nV across a 100 k
+drain resistor. CI re-runs ngspice (`--check`) on every push, and checks the numpy twin `j201_ps.py` against the same sweeps.
+
+## Continuity (unit tests, `tests/test_jfet.cpp`)
+
+The model has no regions, so the tests probe where level 1 has its boundaries, and where the implementation could have
+one. They take one-sided limits of the value, the first derivatives and the second derivative.
+
+- **Vgs = Vto** (level 1's cutoff, and the softplus's branch point): smooth to rounding at Vds = 0.05, 0.3, 1 and 10 V. The
+  same test on level 1 finds its 2 Beta (1 + Lambda Vds) curvature jump, so the test does detect a jump.
+- **Vds = Vgt and Vds = Vov** (level 1's triode/saturation boundary): smooth. Level 1 is C1 there.
+- **Vds = 0**, the source/drain swap: C1, with a second-derivative jump of |4 Beta (1 − σ(x)) − 4 Lambda gds|. That is a
+  property of the SPICE device. Above threshold only the Lambda term is left. Deep below threshold the jump is 4 Beta, but
+  confined to |Vds| < Vgt, under a millivolt. The amps' stages never reverse Vds.
+- **Everywhere else:** a sweep of the second derivative along Vgs at four drain voltages, in 0.1 mV steps, finds no jumps.
+- **gm and gds** match central differences to 10⁻⁷ everywhere, on both cards and on level 1.
+- **Deep cutoff:** the subthreshold slope is exactly Vst ln 10 / 2, and the current has no floor and no step: it reaches zero
+  only by floating-point underflow, tens of volts below Vto.
+
+## The antiderivative and the curvature bound
+
+`saturationIntegral(Vgs)` is an antiderivative of the saturation asymptote Beta Vgt², for ADAA on a stage that stays saturated.
+It has a closed form, F = Beta Vst³ G(x), where
+
+```
+G(u) = ∫_{−∞}^{u} ln²(1 + e^v) dv
+     = u L² − (2/3) L³ − 2 L Li₂(y) − 2 Li₃(y) + 2 ζ(3),      L = ln(1 + e^u),  y = 1 / (1 + e^u)
+```
+
+(substitute t = e^u: the integral of ln²(1 + t)/t). It is evaluated two ways:
+- for u ≥ −1.5, with Li₂ and Li₃ from their series in w = −ln(1 − y) ≤ 1.71 (Bernoulli coefficients; 30 terms; generated and
+  checked by `jfet_spice.py --series`);
+- below, by the power series Σ (−1)ⁿ 2 H_{n−1} tⁿ / n².
+
+It is accurate to 10⁻¹⁵ absolute in units of Beta Vst³, against quadrature. Far above threshold G = u³/3 + 2 ζ(3). The
+saturated current differs from Beta Vgt² by a factor (1 − (Vgt / (XI (VBI − Vto) + Vgt))²), at most 3 × 10⁻⁷ for this card.
+
+Solvers that stop early on a curvature bound need new constants:
+- **The saturation curvature** d²(Beta Vgt²)/dVgs² = 2 Beta (σ² + (Vgt/Vst) σ (1 − σ)) peaks at 2 Beta × 1.04533, 160 mV
+  above Vto. The square law's is exactly 2 Beta. The value is in `ParkerSkellern::kCurvatureFactor` and
+  `saturationCurvatureBound()`.
+- **The full Hessian** of Id(Vgs, Vds) has a spectral norm of at most 3.255 Beta over Vgs ≤ 0.5 V and Vds ≤ 30 V. Level 1's is
+  (1 + √5) Beta = 3.236 Beta in triode.
+
+## Aliasing: one stage driven into cutoff
+
+`measure_jfet.py` drives one J201 common-source stage with a 2637 Hz tone (bin 7201 of 2²⁰ at 384 kHz). The stage is
+solved exactly at every sample; it is memoryless, so everything below the fundamental is aliasing. Hanwell's stage values are
+used, at its 30 V rail. Below-f0 aliasing is in dB relative to the total; the image of the 146th harmonic (at 1014 Hz) is in
+dB relative to the fundamental.
+
+| Stage, drive | Level 1, 384 kHz | Smooth, 384 kHz | Level 1, 768 kHz | Smooth Z 0.1 / 0.5 | 1014 Hz image: level 1 → smooth |
+|---|---|---|---|---|---|
+| V1 (Rd 39k, Rs 1.2k bypassed), 0.6 V peak (cutoff and triode knee) | -89.1 | -90.8 | -97.2 | -97.4 / -102.8 | -105.3 → -102.0 |
+| V2a (Rd 100k, Rs 2.2k), 0.7 V peak (cutoff and triode knee) | -91.8 | -92.7 | -104.8 | -98.4 / -112.1 | -93.5 → -94.7 |
+| cold clipper (Rd 68k, Rs 4.7k), 0.75 V peak (cutoff only) | -121.1 | -248.5 | -134.6 | — | -121.5 → -321.0 |
+| cold clipper (Rd 68k, Rs 4.7k), 1 V peak (cutoff only) | -113.9 | -247.6 | -127.2 | — | -114.0 → -255.3 |
+| cold clipper (Rd 68k, Rs 4.7k), 1.5 V peak (cutoff only) | -104.9 | -179.1 | -123.0 | — | -116.3 → -182.9 |
+| cold clipper (Rd 68k, Rs 4.7k), 2 V peak (cutoff and triode knee) | -95.2 | -100.0 | -111.1 | -112.3 / -143.3 | -106.2 → -102.8 |
+
+(Values near −250 dB are the double-precision floor: no aliasing.)
+
+What this shows:
+- **Where the stage only reaches cutoff, the smooth model removes the aliasing:** to the numerical floor at 0.75 and 1 V
+  peak (127 and 134 dB lower than level 1), and by 74 dB at 1.5 V, where the subthreshold transition itself is crossed in a
+  few samples. Doubling the rate (level 1 at 768 kHz) gains only 13–18 dB.
+- **Where the drain is also driven into the triode knee, the knee becomes the floor.** Level 1's knee is its other curvature
+  jump: d²Id/dVds² goes from −2 Beta to 0 at Vds = Vov. With Z = 0.01 the smooth knee is still sharp on the time scale
+  of these drain swings: a high-gain stage moves its drain by a few tenths of a volt per microsecond, so it crosses the knee
+  in a fraction of a sample. A softer knee (Z = 0.1, 0.5) helps those cases, but moves the output characteristics:
+
+  | Z | Output characteristics vs level 1 (worst \|ΔId\|) |
+  |---|---|
+  | 0.01 (the card) | 0.33% of IDSS |
+  | 0.03 | 0.84% |
+  | 0.1 | 2.1% |
+
+  The datasheet's output curves are for the whole Process 52 family and can't pin Z. Real knees are soft, but how soft can only
+  be measured. The card keeps the knee close to level 1, so the voicing is kept. A softer knee is a separate,
+  sound-changing step: an A/B per amp, and the same Z in the netlist.
+- **Remaining aliasing in the hardest cases** is the stage's own steep waveform: smooth, but faster than the sample period.
+  That is what oversampling and ADAA are for.
+
+## Cost
+
+Per evaluation, on this machine (`rs_bench`):
+
+| | Cost |
+|---|---|
+| Level 1, with gm and gds | 1.1 ns |
+| Smooth, with gm and gds | 12.5 ns |
+| Smooth, Id only | 12.2 ns |
+| `saturationIntegral` | 32.8 ns |
+
+The smooth model costs one exp, one log1p, two square roots and four divides: about 11 ns more per call than level 1. That
+is not free. A per-sample solver making four calls per oversampled sample at 8x pays about 350 ns more per output sample,
+under half of the UH-20's PR1 → PR2 step in its power section (about 900 ns at the defaults). Measure it in each amp before choosing the
+oversampling factor. Two things keep it down:
+- The stage tables (Hanwell, and the UH-20's Q3) pay nothing per sample: they are rebuilt once.
+- If a solver needs it, Vgt(Vgs) is the only transcendental. It is one smooth function of one variable, so it tabulates
+  well (a cubic Hermite table of the value and slope, like Rindu's `FacTable`). That is an optimisation to make in Rootstock
+  with its own error bound, not per amp.
+
+## Adopting it in the amps
+
+The change is one device model, in the engine and the netlist together, so the SPICE agreement still holds. It is a sound
+change near cutoff, by design, and needs the usual gates: goldens updated on purpose, the reference set, the sanity suite at
+0 FAIL, `web_parity`.
+
+**Common to all three amps:**
+
+1. **The engine.** Replace the body of `jk::J201::id` (and `idd`, which returns gm and gds) with
+   `rootstock::dsp::ParkerSkellern(rootstock::dsp::j201::kSmooth)`: `id(vgs, vds)` and `eval(vgs, vds)` (`.id`, `.gm`, `.gds`).
+   Construct it once (a `static const`), since the constructor takes a square root. The signatures map one to one.
+   - Drop the `vov <= 0 → 0` shortcut. Cutoff is no longer exactly zero. The current is under 7 fA below Vgs = −1.113 V,
+     but any hard early-out puts a step back, so prefer none.
+   - Drop the `vds <= 0 → 0` shortcut too. The model handles reverse Vds as SPICE does (C1). Level 1's `return 0` there was
+     itself a kink at Vds = 0.
+   - Keep the gate junction as it is: `ig`/`igd` (diffusion, plus recombination in the UH-20 and Rindu), `cj`, `cin`. The
+     model changes only the channel.
+2. **The netlist.** Include `hardware/spice/j201_ps.lib` in place of `j201.lib`, and use the subcircuit: `X1 d g s J201X`
+   instead of `J1 d g s J201`. It reproduces level 1's gate junctions exactly: diffusion + recombination, Cgs0/Cgd0 with
+   M = 0.3876 and the 1-ohm Rd/Rs. So the only change in SPICE is the channel, the same change as in the engine.
+
+   The drop-in `.model J201` also works with unchanged `J` lines, with two differences from level 1:
+   - its gate diode is diffusion only, as in Hanwell's `ig`;
+   - its capacitances follow level 2's charge model, which can't reproduce level 1's Cgd(V).
+
+   Use it for quick checks; the AC comparisons need `J201X`.
+3. **Python design scripts** that use the level-1 helper (`hardware/spice/j201.py`): switch to
+   `hardware/spice/j201_ps.py`. It has the same `ids`/`igs` names and is checked against ngspice in CI.
+4. **Re-check the fits.** Each amp's stage voicings were fitted with level 1: Hanwell's Rd/Rs matches to the valve stages'
+   curves, Rindu's `match_*.py`, and the UH-20's clip onset. Bias points move by at most 0.11% and gains by under 0.3% (the
+   table above). The cutoff side of every transfer curve changes, so re-run each fit and confirm it still holds within its
+   tolerance before re-tuning anything.
+5. **Measure.** Masked aliasing (`alias_masked`) before and after, and only then the oversampling factor. Where the knee
+   dominates (stages slammed into triode), the next step is Z, as a separate A/B.
+
+**Hanwell** (`source/dsp/JFETKit.h`, table-based):
+- `J201::id` (l.27-31) is the only level-1 code. Every stage table (`drainCurrent`, the CS/bypassed/follower/pair/coupled
+  builds at l.166-413) calls it, so they follow on the next table build.
+- `J201::ig` stays diffusion-only, matching the drop-in card. For netlist agreement, either use `J201X` and accept its
+  recombination term (pA), or keep the drop-in `.model J201` and its level-2 capacitances.
+- `hardware/netlist.py` (l.46 include, the `J…` lines at l.80-124) and `hardware/spice/j201.py` (`design.py`'s stage
+  search) both change. Then re-run `design.py` and check that the `cand[...]` picks are the same, `verify/` (ac, tran,
+  ranges, make_spice_golden), and `HanwellCircuit.h` regeneration (it must be byte-identical unless a pick moved).
+
+Line numbers are from the branches as of 2026-11-28 (Hanwell `ranges`, UH-20 `ranges`, Rindu `v2.2`) and will drift.
+
+**UH-20** (`source/dsp/JfetKit.h` and `UH20Engine.h`). The handoff lists every place:
+- `jk::J201::id` / `idd` (l.155-172): replace as above.
+- `CSStage::inputCapacitance` (l.353): `gm = 2 sqrt(Beta id)` is the square law's gm. Use `eval(vgs, vds).gm` at the operating
+  point.
+- `JStage::IMAX` (l.446) and the `imax` brackets (l.519): Beta Vto² still bounds the current at Vgs ≤ 0, since the smooth
+  current there exceeds level 1's by at most 2.7 µA. Keep the 4x margin.
+- `JStage::tickLin` (l.480-500): the early exit's `2 Beta (…)` is the square law's curvature. Use
+  `saturationCurvatureBound()` (2.09 Beta), or 3.26 Beta for the full Hessian.
+- `LongTailPair::side()` (l.546-567): the closed-form saturation branch (`q = Beta vov²`, its `didt`, `curv = 4 Beta c r`,
+  `marg`) and the `vov <= 0` return are square law throughout. Replace the closed form with the Newton branch below it (l.562,
+  which already calls `idd`), or re-derive it on Vgt.
+- `jk::gateOff` early-outs concern the gate junction, which is unchanged. Any `vov <= 0` shortcut is not: see step 1.
+- `buildQ3Table` (`UH20Engine.h` l.264-283) calls `idd` and follows automatically.
+- Then regenerate `UH20Onset.inc` (`tools/uh20_onset.cpp`, `UH20_THREADS=4`, niced), re-run `clip_tune.py` and the Clip-knee
+  unit test, and update the goldens on purpose.
+- Netlist: `hardware/spice/j201.lib` users (`rhythm.py`, the `.cir` files, `verify/compare.py`, `run_v05r4.sh`) switch to
+  `j201_ps.lib` / `J201X`. Then re-verify against a new SPICE baseline.
+
+**Rindu** (`source/dsp/JfetKit.h` and `Rindu.h`):
+- `jk::J201::id` / `idd` (l.135-151): replace as above. `facExact` / `FacTable` belong to the gate junction and are unchanged.
+- `CSStage::inputCapacitance` (l.415): the square law's gm, as in the UH-20.
+- `CSStage`'s small-step exit (l.460, `3 Beta (…) dI² < 1e-16` with `jfetInBound`): re-derive the constant from the smooth
+  model's Hessian bound (3.26 Beta, against level 1's 3.24 Beta). It is the same order, so the exit stays cheap.
+- `imax` (l.606): as in the UH-20.
+- The power pair and stage solves in `Rindu.h` (l.595-638, 749) call `id`/`idd` and follow automatically.
+- Netlist: `hardware/spice/rindu.cir.tmpl` and `drive.cir.tmpl` switch to `J201X`. Re-run `verify_rindu.py`,
+  `verify_drive.py`, the `match_*.py` fits, and `hardware/spice/jfet_check.cpp` (its level-1 reference becomes this
+  model's).
+
+In phase 2 (`ROADMAP.md`, section 4) the amps' `jk::J201` moves into Rootstock anyway. The channel is now here, so that move
+reduces to the gate-junction variants.
+
+## Sources
+
+- A. E. Parker and D. J. Skellern, "A Realistic Large-Signal MESFET Model for SPICE", *IEEE Transactions on Microwave Theory
+  and Techniques* 45(9), 1563–1571, 1997. (Earlier: "An Improved FET Model for Computer Simulators", *IEEE Trans. CAD* 9(5),
+  1990; "Improved MESFET Characterization for Analog Circuit Design and Analysis", GaAs IC Symposium, 1992.)
+- ngspice User's Manual, JFET level 2 (Parker-Skellern); and the ngspice "PSFET" model documentation
+  (ngspice.sourceforge.io/external-documents/models/psfet.pdf), whose equations `jfet.h` implements. Checked against
+  ngspice-47's device to 2 × 10⁻¹².
+- H. Shichman and D. A. Hodges, "Modeling and Simulation of Insulated-Gate Field-Effect Transistor Switching Circuits",
+  *IEEE JSSC* 3(3), 285–289, 1968 (SPICE level 1).
+- C. C. Enz, F. Krummenacher and E. A. Vittoz, "An Analytical MOS Transistor Model Valid in All Regions of Operation…",
+  *Analog Integrated Circuits and Signal Processing* 8, 83–114, 1995 (the ln²(1 + e^(x/2)) interpolation).
+- S. M. Sze and K. K. Ng, *Physics of Semiconductor Devices*, 3rd ed., Wiley 2007, ch. 7 (JFET and MESFET; subthreshold
+  conduction).
+- Fairchild Semiconductor (onsemi), *J201/J202/MMBFJ201/MMBFJ202 N-Channel General Purpose Amplifier* datasheet, 1997.

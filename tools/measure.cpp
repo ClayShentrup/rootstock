@@ -12,6 +12,10 @@
 //              guard-tanh (a tanh chain with a DivergenceGuard; NaNs in the input trip it)
 //   rs_measure taper <xm> <ym> <n>               -> n+1 values then n+1 slopes of AudioTaper(xm, ym) over [0, 1]
 //   rs_measure glide <onepole|linear> <seconds> <cadence> <rate> <n>  -> n values of a 0 -> 1 move, then n rebuild flags
+//   rs_measure jfet <smooth|level1>              stdin (vgs, vds) pairs -> stdout (id, gm, gds) triples, the J201 cards
+//   rs_measure process jfet-cs model=smooth|level1 vdd= rd= rs= bypass=0|1 [z= vst=: override the smooth card's]
+//       a J201 common-source stage, solved exactly each sample (memoryless: bypassed = source held at its quiescent
+//       voltage); stdin = the gate voltage (biased at 0 V), stdout = the drain voltage
 #include <rootstock/dsp.h>
 
 #include <cstdio>
@@ -19,6 +23,8 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "butter8_reference.h"
@@ -80,6 +86,60 @@ static int cmdIr(int argc, char** argv) {
     }
     writeAll(up);
     writeAll(dn);
+    return 0;
+}
+
+// the J201 common-source stage: drain voltage for gate voltage vg, solved to rounding (Newton inside a bisection bracket)
+template <class Jfet>
+struct CsStage {
+    Jfet j; double vdd, rd, rs; bool bypass; double vs0 = 0;
+    CsStage(const Jfet& d, double vdd_, double rd_, double rs_, bool byp) : j(d), vdd(vdd_), rd(rd_), rs(rs_), bypass(byp) {
+        vs0 = solveUnbypassed(0.0).second;   // the quiescent source voltage (the bypass capacitor holds it)
+    }
+    template <class F> static double root(F f, double lo, double hi) {   // f increasing, f(lo) <= 0 <= f(hi)
+        double x = 0.5 * (lo + hi);
+        for (int it = 0; it < 200; ++it) {
+            double d; const double v = f(x, d);
+            if (v > 0) hi = x; else lo = x;
+            double xn = x - v / d;
+            if (!(xn > lo && xn < hi)) xn = 0.5 * (lo + hi);
+            if (std::abs(xn - x) <= 1e-15 * (1 + std::abs(x)) || hi - lo <= 1e-15 * (1 + std::abs(x))) return xn;
+            x = xn;
+        }
+        return x;
+    }
+    std::pair<double, double> solveUnbypassed(double vg) const {   // (vd, vs): vs / Rs = Id(vg - vs, vd - vs), vd = Vdd - Rd vs / Rs
+        const double k = rd / rs + 1;
+        const double vs = root([&](double s, double& d) {
+            const JfetEval e = j.eval(vg - s, vdd - k * s);
+            d = 1 / rs + e.gm + e.gds * k;
+            return s / rs - e.id;
+        }, 0.0, vdd / k);
+        return {vdd - rd * vs / rs, vs};
+    }
+    double operator()(double vg) const {
+        if (!bypass) return solveUnbypassed(vg).first;
+        // Id(vg - vs0, vd - vs0) - (Vdd - vd) / Rd, increasing in vd
+        return root([&](double vd, double& d) {
+            const JfetEval e = j.eval(vg - vs0, vd - vs0);
+            d = 1 / rd + e.gds;
+            return e.id - (vdd - vd) / rd;
+        }, vs0, vdd);
+    }
+};
+
+static int cmdJfet(int argc, char** argv) {
+    if (argc < 3) return 2;
+    const bool smooth = std::string(argv[2]) == "smooth";
+    const ParkerSkellern ps(j201::kSmooth);
+    const ShichmanHodges l1(j201::kLevel1);
+    const std::vector<double> x = readAll();
+    std::vector<double> y;
+    for (size_t i = 0; i + 1 < x.size(); i += 2) {
+        const JfetEval e = smooth ? ps.eval(x[i], x[i + 1]) : l1.eval(x[i], x[i + 1]);
+        y.insert(y.end(), {e.id, e.gm, e.gds});
+    }
+    writeAll(y);
     return 0;
 }
 
@@ -150,6 +210,15 @@ static int cmdProcess(int argc, char** argv) {
             y[i] = gd.check(state, [&] { state = 0; });
         }
     }
+    else if (name == "jfet-cs") {
+        auto run = [&](const auto& dev) {
+            const CsStage<std::decay_t<decltype(dev)>> st(dev, num("vdd", 30), num("rd", 39e3), num("rs", 1.2e3), num("bypass", 1) != 0);
+            for (size_t i = 0; i < x.size(); ++i) y[i] = st(x[i]);
+        };
+        ParkerSkellernParams card = j201::kSmooth;   // optional overrides, for the knee and subthreshold studies
+        card.z = num("z", card.z); card.vst = num("vst", card.vst);
+        if (str("model", "smooth") == "smooth") run(ParkerSkellern(card)); else run(ShichmanHodges(j201::kLevel1));
+    }
     else { std::fprintf(stderr, "unknown processor %s\n", name.c_str()); return 2; }
     writeAll(y);
     return 0;
@@ -179,11 +248,12 @@ static int cmdGlide(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2) { std::fprintf(stderr, "usage: rs_measure ir|process|taper|glide ...\n"); return 2; }
+    if (argc < 2) { std::fprintf(stderr, "usage: rs_measure ir|process|taper|glide|jfet ...\n"); return 2; }
     const std::string c = argv[1];
     if (c == "ir") return cmdIr(argc, argv);
     if (c == "process") return cmdProcess(argc, argv);
     if (c == "taper") return cmdTaper(argc, argv);
     if (c == "glide") return cmdGlide(argc, argv);
+    if (c == "jfet") return cmdJfet(argc, argv);
     return 2;
 }
