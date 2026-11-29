@@ -8,6 +8,11 @@
 
 using namespace rootstock::dsp;
 
+// a soft-knee card (Z = 10) to exercise the fast path's long knee table
+struct SoftKneeCard {
+    static constexpr double beta = 1.304e-3, vto = -0.5961, lambda = 2.8e-3, vst = 0.051704, z = 10.0, xi = 1000.0, vbi = 0.5;
+};
+
 static ParkerSkellernParams cardFrom(const double* c) { return {c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9]}; }
 
 // ---------------------------------------------------------------------------------------------- ngspice's level 2
@@ -211,6 +216,79 @@ static void antiderivative() {
     CHECK(wi < 1e-11, "saturationVgs inverts saturationCurrent: %.3g", wi);
 }
 
+// ---------------------------------------------------------------------------------------------- the fast path
+template <class Card>
+static void fastPath(const char* name) {
+    static const FastParkerSkellern<Card> fs;   // holds its knee table: one per card, as in a kit
+    const ParkerSkellern ps(paramsOf<Card>());
+    const double idss = ps.id(0, 10);
+    // 1. against the exact model: relative where Id > 0.1% of IDSS, absolute everywhere
+    double fwd = 0, all = 0, abs = 0, gmw = 0;
+    for (double vgs = -1.6; vgs <= 0.5; vgs += 0.000731)
+        for (double vds = -2.0; vds <= 30.0; vds += 0.01313) {
+            const JfetEval a = ps.eval(vgs, vds), b = fs.eval(vgs, vds);
+            abs = std::max(abs, std::abs(a.id - b.id) / idss);
+            if (std::abs(a.id) < 1e-3 * idss) continue;
+            const double e = std::abs(b.id / a.id - 1);
+            all = std::max(all, e);
+            if (vds >= 0 && vgs <= 0.3) fwd = std::max(fwd, e);
+            gmw = std::max(gmw, std::abs(b.gm - a.gm) / (std::abs(a.gm) + 1e-3 * idss));
+        }
+    std::printf("fast %s vs exact: Id within %.3g (Vds >= 0, Vgs <= 0.3 V), %.3g (anywhere), where Id > 0.1%% IDSS; |dId| <= "
+                "%.3g IDSS anywhere; gm within %.3g\n", name, fwd, all, abs, gmw);
+    CHECK(fwd <= 1e-6, "%s fast path, forward: %.3g", name, fwd);
+    CHECK(all <= 2e-6 && abs <= 2e-6, "%s fast path, anywhere: %.3g relative, %.3g of IDSS", name, all, abs);
+    // 2. gm and gds are the derivatives of the function the fast path computes
+    double cons = 0;
+    for (double vgs = -1.4; vgs <= 0.5; vgs += 0.0173)
+        for (double vds : {-1.0, 0.003, 0.05, 0.2, 0.5, 1.0, 2.0, 5.0, 12.0, 25.0}) {
+            const double h = 1e-7;
+            const JfetEval e = fs.eval(vgs, vds);
+            const double gm = (fs.id(vgs + h, vds) - fs.id(vgs - h, vds)) / (2 * h), gds = (fs.id(vgs, vds + h) - fs.id(vgs, vds - h)) / (2 * h);
+            const double sc = 1e-6 + std::abs(e.gm) + std::abs(e.gds);
+            cons = std::max({cons, std::abs(gm - e.gm) / sc, std::abs(gds - e.gds) / sc});
+        }
+    CHECK(cons < 1e-6, "%s fast path: gm/gds vs its own differences %.3g", name, cons);
+    // 3. C1 everywhere: fine sweeps across every switch (table cells, u = +/-40, the tail, a = 4, kneeEnd, Vds = 0).
+    //    Between neighbours delta apart a C1 function moves by its trapezoidal slope to O(delta^3 f''') and its slope by
+    //    O(delta f''); a step in either would stand out by orders of magnitude.
+    double stepV = 0, stepD = 0;
+    const double d = 2e-6;
+    auto sweepVgs = [&](double vds, double lo, double hi) {
+        JfetEval p = fs.eval(lo, vds);
+        for (double v = lo + d; v <= hi; v += d) {
+            const JfetEval c = fs.eval(v, vds);
+            stepV = std::max(stepV, std::abs(c.id - p.id - 0.5 * d * (c.gm + p.gm)) / idss);
+            stepD = std::max(stepD, std::abs(c.gm - p.gm) / (Card::beta * d));
+            p = c;
+        }
+    };
+    auto sweepVds = [&](double vgs, double lo, double hi) {
+        JfetEval p = fs.eval(vgs, lo);
+        for (double v = lo + d; v <= hi; v += d) {
+            const JfetEval c = fs.eval(vgs, v);
+            stepV = std::max(stepV, std::abs(c.id - p.id - 0.5 * d * (c.gds + p.gds)) / idss);
+            stepD = std::max(stepD, std::abs(c.gds - p.gds) / (Card::beta * d));
+            p = c;
+        }
+    };
+    const double vto = Card::vto, vst = Card::vst;
+    for (double vds : {0.01, 0.3, 10.0}) {
+        sweepVgs(vds, vto - 42.5 * vst, vto - 39.5 * vst);   // the tail and the lower end of the table
+        sweepVgs(vds, vto + 39.5 * vst, vto + 40.5 * vst);   // the upper end
+        sweepVgs(vds, vto - 1.0 * vst, vto + 1.0 * vst);     // 16 cells around threshold
+    }
+    for (double vgs : {-0.55, -0.3, 0.0, 0.3}) sweepVds(vgs, -0.01, ps.vgt(vgs) * (fs.kneeEnd() + 2));   // a = 0 .. past kneeEnd
+    std::printf("fast %s: C1 sweeps: worst trapezoid residual %.3g IDSS, worst slope change %.3g Beta per step (kneeEnd %.1f)\n",
+                name, stepV, stepD, fs.kneeEnd());
+    CHECK(stepV < 1e-12, "%s fast path: a value step %.3g IDSS", name, stepV);
+    CHECK(stepD < 2000, "%s fast path: a slope step %.3g Beta x delta", name, stepD);
+    AllocScope al;
+    double acc = 0;
+    for (int i = 0; i < 10000; ++i) acc += fs.eval(-1.5 + 2e-4 * i, -1 + 3e-3 * i).gds;
+    CHECK(al.count() == 0 && std::isfinite(acc), "%s fast path allocates (%ld)", name, al.count());
+}
+
 static void realtime() {
     const ParkerSkellern ps(j201::kSmooth), gen(cardFrom(kGeneralCard));
     const ShichmanHodges l1(j201::kLevel1);
@@ -234,6 +312,8 @@ int main() {
     continuity();
     matchesLevel1();
     antiderivative();
+    fastPath<j201::Smooth>("J201 smooth");
+    fastPath<SoftKneeCard>("Z = 10");
     realtime();
     return finish("jfet");
 }

@@ -7,7 +7,9 @@
   spice      the C++ against ngspice's own NJF level=2 device (the sweeps committed in tests/data/jfet_ngspice.h)
   aliasing   one J201 common-source stage driven into cutoff by a 2637 Hz tone, sampled at 384 kHz (48 kHz x 8):
              the energy folded below the fundamental, level 1 against the smooth model (and level 1 at 768 kHz)
-  cost       ns per drain-current evaluation (rs_bench)
+  fast path  FastParkerSkellern against the exact model: current, stages, aliasing
+  cost       ns per drain-current evaluation (rs_bench): level 1, the exact model and the fast path, in a dependent chain
+             and in throughput, by regime
 
 Every number comes from the compiled C++ (rs_measure, rs_bench)."""
 import json, os, re, subprocess
@@ -140,9 +142,34 @@ def aliasing():
     return out
 
 
+def fast_path():
+    """FastParkerSkellern<j201::Smooth> against the exact model: the current on a grid, Hanwell's stage transfer
+    curves, and the aliasing of the cutoff-only and knee cases"""
+    vg, vd = np.meshgrid(np.linspace(-1.6, 0.5, 1401), np.linspace(-2, 30, 641))
+    a, ga, da = jfet("smooth", vg, vd); b, gb, db = jfet("fast", vg, vd)
+    live = np.abs(a) > 1e-3 * IDSS10
+    out = {"id_max_rel_error_where_above_0.1pct_idss": float(np.max(np.abs(b[live] / a[live] - 1))),
+           "id_max_abs_error_pct_idss": float(np.max(np.abs(b - a)) / IDSS10 * 100),
+           "gm_max_rel_error_where_above_0.1pct_idss": float(np.max(np.abs(gb[live] - ga[live]) / (np.abs(ga[live]) + 1e-3 * IDSS10)))}
+    vin = np.linspace(-2.5, 0.6, 3101)
+    out["stage_transfer_max_abs_error_uV"] = {k: float(np.abs(stage("fast", vin, **kw) - stage("smooth", vin, **kw)).max() * 1e6)
+                                              for k, kw in STAGES.items()}
+    al = {}
+    for name, amp in (("cold clipper (Rd 68k, Rs 4.7k)", 1.0), ("V1 (Rd 39k, Rs 1.2k bypassed)", 0.6)):
+        n, f0 = 1 << 20, 7201
+        x = rsm.periodic_sine(f0, n, amp)
+        al[f"{name}, {amp:g} V peak"] = {m: rsm.alias(stage(m, x, **STAGES[name]), f0, n, below_bin=f0) for m in ("smooth", "fast")}
+    out["alias_below_f0_db_re_total_384k"] = al
+    return out
+
+
 def cost():
+    """ns per evaluation (with gm and gds), level 1 / exact / fast path, by regime: 'chain' is the latency in a dependent
+    chain (each evaluation's inputs nudged by the previous result, as in a Newton solve; the loop's own cost is
+    chain_loop), 'thru' the throughput of independent evaluations"""
     r = subprocess.run(["nice", "-n", "19", rsm.exe("rs_bench")], capture_output=True, text=True, check=True)
-    return next((json.loads(l) for l in r.stdout.splitlines() if '"jfet"' in l), None)
+    rows = [json.loads(l) for l in r.stdout.splitlines() if '"jfet' in l]
+    return {d.get("regime", d["what"]): d for d in rows}
 
 
 def main():
@@ -151,6 +178,8 @@ def main():
     res["ngspice_level2"] = spice()
     print("vs ngspice:", res["ngspice_level2"])
     res["aliasing_384k"] = aliasing()
+    res["fast_path"] = fast_path()
+    print("fast path:", json.dumps(res["fast_path"], indent=1))
     res["cost_ns"] = cost()
     print("cost:", res["cost_ns"])
     rsm.save("jfet", res)

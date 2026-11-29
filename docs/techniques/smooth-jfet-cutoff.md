@@ -1,6 +1,7 @@
 # A smooth JFET cutoff (the Parker-Skellern J201)
 
-**Header:** `rootstock/dsp/jfet.h` (`ParkerSkellern`, `ShichmanHodges`, `JfetEval`; cards `j201::kSmooth`, `j201::kLevel1`)
+**Header:** `rootstock/dsp/jfet.h` (`ParkerSkellern`, `FastParkerSkellern<Card>`, `ShichmanHodges`, `JfetEval`; cards
+`j201::kSmooth` / `j201::Smooth`, `j201::kLevel1`)
 **Model cards:** `hardware/spice/j201_ps.lib` (`.model J201`, `.subckt J201X`); the level-1 original, `hardware/spice/j201.lib`;
 a numpy twin for design scripts, `hardware/spice/j201_ps.py`
 **Tools:** `tools/jfet_spice.py` (ngspice sweeps → `tests/data/jfet_ngspice.h`; the generated series coefficients)
@@ -209,25 +210,78 @@ What this shows:
 - **Remaining aliasing in the hardest cases** is the stage's own steep waveform: smooth, but faster than the sample period.
   That is what oversampling and ADAA are for.
 
-## Cost
+## The fast path (`FastParkerSkellern<Card>`)
 
-Per evaluation, on this machine (`rs_bench`):
+The exact model costs one exp, one log1p, two square roots and about six divides. In a Newton chain they run in
+series: each evaluation took 10–25 times level 1's. The UH-20's first adoption ran 5× slower (its pair at 2553 ns per
+oversampled sample against 190). `FastParkerSkellern<j201::Smooth>` computes the same device with none of those
+operations on the way to Id, gm and gds.
 
-| | Cost |
+**The card is a type.** `j201::Smooth` has constexpr members, so P = Q = 2 and MVST = 0 fold away, along with every
+constant. `paramsOf<Card>()` gives the same card to the exact `ParkerSkellern`.
+
+**One exact rewrite.** With r = Vgt / (XI (VBI − Vto)), Vsat = Vgt / (1 + r), rho = 1 + r and a = Vds / Vsat, the exact
+current Beta Vsat² h (2 rho − h) equals
+
+```
+Id0 = S(u)² H(h, r),     S = sqrt(Beta P) Vgt,  P = (1 + 2r)/(1 + r)²,  H = h (1 + (1 − h)/(1 + 2r))
+```
+
+S² is the saturated current. H is exactly 0 at Vds = 0 and exactly 1 when saturated, so the branches below meet to
+rounding and the source/drain swap stays C1.
+
+**Two tables, built exactly in the constructor:**
+- **The u table.** For each cell of 1/8 over u = (Vgs − Vto)/Vst in [−40, 40] it stores the cubic Hermite coefficients of
+  S(u) and of q(u) = 1/sp(u), from exact values and slopes at both knots, in one 64-byte line. Hermite cells on exact
+  slopes join C1. The error is under 6.4 × 10⁻⁷ of S and q, and under 1.3 × 10⁻⁷ of S for u > −1. Since
+  1/Vsat = q/Vst + 1/K exactly, the knee's argument a is a multiply-add: no divide. Above u = 40 the exact forms apply
+  (Vgs > Vto + 2 V). Below u = −40 (Id < 10⁻⁴⁰ A) S bends to zero by a C1 quadratic.
+- **The knee table.** It holds h(a) for the card's Z: every 1/64 for a < 4, then every 1/4 up to `kneeEnd()`, where h is
+  set to 1 with zero slope. `kneeEnd()` is the first knot past which 1 − h moves the current by under 5 × 10⁻⁷ (with r
+  for Vgt up to 1.2 V): a = 5 for Z = 0.01, 47 for Z = 10. Past it the stage is saturated, and the evaluation is one
+  lookup:
+  Id = S² (1 + Lambda Vds), gm = 2 S S′ / Vst (1 + Lambda Vds).
+
+gm and gds are the exact derivatives of the function computed, from the tables' own slopes, so a Newton solver sees a
+consistent Jacobian.
+
+**Accuracy** (`tests/test_jfet.cpp`; `fast_path` in the measurements):
+
+| | Fast vs exact |
 |---|---|
-| Level 1, with gm and gds | 1.1 ns |
-| Smooth, with gm and gds | 12.5 ns |
-| Smooth, Id only | 12.2 ns |
-| `saturationIntegral` | 32.8 ns |
+| Id, wherever it exceeds 0.1% of IDSS (Vgs −1.6 to +0.5 V, Vds −2 to 30 V) | 4.5 × 10⁻⁷ |
+| Id, worst absolute anywhere | 1.5 × 10⁻⁴% of IDSS |
+| gm, relative (to \|gm\| + 0.1% IDSS/V) | 6.7 × 10⁻⁶ |
+| Hanwell's three stages, DC transfer | ≤ 7.6 µV |
+| Stage aliasing below f0, exact → fast (cold clipper 1 V; V1 0.6 V) | −247.6 → −209.6 dB; −90.8 → −90.8 dB |
 
-The smooth model costs one exp, one log1p, two square roots and four divides: about 11 ns more per call than level 1. That
-is not free. A per-sample solver making four calls per oversampled sample at 8x pays about 350 ns more per output sample,
-under half of the UH-20's PR1 → PR2 step in its power section (about 900 ns at the defaults). Measure it in each amp before choosing the
-oversampling factor. Two things keep it down:
-- The stage tables (Hanwell, and the UH-20's Q3) pay nothing per sample: they are rebuilt once.
-- If a solver needs it, Vgt(Vgs) is the only transcendental. It is one smooth function of one variable, so it tabulates
-  well (a cubic Hermite table of the value and slope, like Rindu's `FacTable`). That is an optimisation to make in Rootstock
-  with its own error bound, not per amp.
+The same holds for a Z = 10 card: within 3.2 × 10⁻⁷, with `kneeEnd` = 47. The cold clipper's −210 dB comes from the C1
+joins between table cells (the exact model is smooth to the floor at −248 dB). It is still 96 dB under level 1's −114 dB.
+
+**C1, tested.** Fine sweeps (2 µV steps) run across every switch: the table cells, u = ±40, the tail, a = 4,
+`kneeEnd()` and Vds = 0. Between neighbours the current follows its trapezoidal slope to 2 × 10⁻¹⁴ of IDSS, and the slope
+changes by at most about 2.6 Beta × the step: a curvature, not a jump.
+
+**Cost**, in ns per evaluation with gm and gds (`rs_bench`; this machine was shared, so expect ±30%):
+- **Chain** is the latency in a dependent chain, each evaluation's inputs nudged by the previous result, as in a Newton
+  solve. It includes the chain loop's own cost (2.0 ns).
+- **Throughput** is independent evaluations.
+
+| Regime | Chain: level 1 | Chain: exact | Chain: fast | Fast ÷ level 1 | Throughput: level 1 / exact / fast |
+|---|---|---|---|---|---|
+| Saturated (Vgs −0.3 ± 0.1 V, Vds 15 ± 3 V) | 5.4 | 45.0 | 10.0 | 1.8× | 1.5 / 12.8 / 5.9 |
+| Triode and knee (Vgs −0.1 ± 0.1 V, Vds 0.1–0.7 V) | 5.4 | 44.7 | 20.6 | 3.8× | 3.0 / 12.7 / 5.3 |
+| Subthreshold (Vgs −0.9 ± 0.2 V) | 0.5 | 45.0 | 15.1 | 32.1× | 1.0 / 20.5 / 3.6 |
+| A sweep through all of them | 2.4 | 42.0 | 11.8 | 4.9× | 1.1 / 18.2 / 7.2 |
+
+What this means:
+- **Saturated** (where a stage's operating point sits): one lookup and a few multiplies, 1.8× level 1 in a chain.
+- **In the knee** (a stage driven into triode): a second, dependent lookup, about 3.8×.
+- **Below threshold** level 1 returns zero at once, so any smooth model loses there by construction. The fast path costs
+  what it costs saturated.
+
+Against the exact model the fast path is 2–5× faster in a chain. The exact `ParkerSkellern` remains the reference that is
+matched to ngspice. The fast path is tested against it. `saturationIntegral` costs 22 ns.
 
 ## Adopting it in the amps
 
@@ -237,9 +291,12 @@ change near cutoff, by design, and needs the usual gates: goldens updated on pur
 
 **Common to all three amps:**
 
-1. **The engine.** Replace the body of `jk::J201::id` (and `idd`, which returns gm and gds) with
-   `rootstock::dsp::ParkerSkellern(rootstock::dsp::j201::kSmooth)`: `id(vgs, vds)` and `eval(vgs, vds)` (`.id`, `.gm`, `.gds`).
-   Construct it once (a `static const`), since the constructor takes a square root. The signatures map one to one.
+1. **The engine.** Replace the body of `jk::J201::id` (and `idd`, which returns gm and gds) with the fast path,
+   `static const rootstock::dsp::FastParkerSkellern<rootstock::dsp::j201::Smooth> j;` and `j.id(vgs, vds)` /
+   `j.eval(vgs, vds)` (`.id`, `.gm`, `.gds`). It holds its tables (about 60 kB), so construct it once: a `static const`
+   in the kit, never per call. The signatures map one to one. The exact `ParkerSkellern(j201::kSmooth)` is the
+   reference: use it for table builds and tests, where cost doesn't matter, or to A/B the fast path (they agree to
+   3 × 10⁻⁷).
    - Drop the `vov <= 0 → 0` shortcut. Cutoff is no longer exactly zero. The current is under 7 fA below Vgs = −1.113 V,
      but any hard early-out puts a step back, so prefer none.
    - Drop the `vds <= 0 → 0` shortcut too. The model handles reverse Vds as SPICE does (C1). Level 1's `return 0` there was
