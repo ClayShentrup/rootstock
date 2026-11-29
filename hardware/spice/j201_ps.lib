@@ -43,8 +43,10 @@ Dgd g di J201XGD
 Rd d di 1
 Rs s si 1
 J1 di g si J201MXC
-Dgs g si J201XGS
-Dgd g di J201XGD
+Dgs g si J201MXGS
+Dgd g di J201MXGD
 .model J201MXC NJF(level=2 Beta=1.304m Vto=-0.5961 Lambda=2.8m Vst=0.051704 Mvst=0 P=2 Q=2 Z=8 Xi=1000 Vbi=0.5
 + Is=1e-30 N=1 Cgs=0 Cgd=0 Kf=60.54E-18 Af=0.5)
+.model J201MXGS D(Is=114.5f N=1 Isr=1.091p Nr=2 Cjo=3.002p M=0.3876 Vj=0.5 Fc=0.5)
+.model J201MXGD D(Is=114.5f N=1 Isr=1.091p Nr=2 Cjo=4.06p M=0.3876 Vj=0.5 Fc=0.5)
 .ends J201MX
