@@ -3,6 +3,7 @@
 #pragma once
 #include "dsp/adaa.h"
 #include "dsp/guards.h"
+#include "dsp/jfet.h"
 #include "dsp/knobs.h"
 #include "dsp/oversampling.h"
 #include "dsp/polyblamp.h"

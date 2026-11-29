@@ -75,5 +75,19 @@ int main() {
                     per([&](double x) { return b2.process(x); }), per([&](double x) { return b4.process(x); }),
                     per([&](double x) { return g.check(x, [] {}); }), per([](double x) { return sanitize(x); }));
     }
+    {
+        // the J201 drain current with gm and gds: level 1 against the smooth (Parker-Skellern) model, over a sweep that
+        // spends equal time in cutoff, the subthreshold transition and saturation
+        const ParkerSkellern ps(j201::kSmooth);
+        const ShichmanHodges l1(j201::kLevel1);
+        static double vg[1 << 15], vd[1 << 15];
+        for (int i = 0; i < N; ++i) { vg[i] = -1.2 + 1.4 * std::sin(0.001 * i); vd[i] = 6 + 5.5 * std::sin(0.0037 * i); }
+        auto per = [&](auto&& fn) { return nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += fn(vg[i], vd[i]); sink = acc; }, N); };
+        std::printf("{\"what\":\"jfet\",\"level1_eval\":%.2f,\"smooth_eval\":%.2f,\"smooth_id\":%.2f,\"smooth_sat_integral\":%.2f}\n",
+                    per([&](double a, double b) { const JfetEval e = l1.eval(a, b); return e.id + e.gm + e.gds; }),
+                    per([&](double a, double b) { const JfetEval e = ps.eval(a, b); return e.id + e.gm + e.gds; }),
+                    per([&](double a, double b) { return ps.id(a, b); }),
+                    per([&](double a, double) { return ps.saturationIntegral(a); }));
+    }
     return 0;
 }

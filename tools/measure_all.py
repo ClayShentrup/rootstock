@@ -4,6 +4,6 @@
 import runpy, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
-for m in ("oversampling", "adaa", "polyblamp", "zdf", "knobs", "guards"):
+for m in ("oversampling", "adaa", "polyblamp", "zdf", "knobs", "guards", "jfet"):
     print(f"==== {m}", flush=True)
     runpy.run_path(os.path.join(here, f"measure_{m}.py"), run_name="__main__")

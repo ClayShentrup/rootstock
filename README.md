@@ -22,6 +22,7 @@ safe: no allocation and no locks in any process call, which the unit tests check
 | `rootstock/dsp/zdf.h` | zero-delay feedback: `solveLinearLoop`, `solveLoopLinearImplicit`, `solveLoopNewton`, `KMethodTable`, `solveAdaaLoop` |
 | `rootstock/dsp/knobs.h` | `AudioTaper` (smooth, fixed point, no kink), `reverseLog`, `CustomTaper<N>` (monotone C¹), `Glide` (one-pole or linear, rebuild cadence) |
 | `rootstock/dsp/guards.h` | `sanitize`, `sanitizeBlock`, `isFinite`, `flushDenormal`, `DivergenceGuard` |
+| `rootstock/dsp/jfet.h` | the J201 with a smooth cutoff: `ParkerSkellern` (ngspice's JFET level 2; drain current with exact gm and gds, the saturation current's antiderivative for ADAA), `ShichmanHodges` (level 1, for A/B), cards `j201::kSmooth` and `j201::kLevel1`; ngspice cards in `hardware/spice/j201_ps.lib` |
 | `rootstock/dsp.h` | all of the above |
 
 ## Using it in an amp
@@ -61,7 +62,8 @@ The notebook pages say where each technique is used, and the oversampling and gu
 our measurements and where it's used.
 - **Published methods:** [half-band oversampling](docs/techniques/oversampling-halfband.md), [ADAA](docs/techniques/adaa.md),
   [polyBLAMP](docs/techniques/polyblamp.md), [zero-delay feedback](docs/techniques/zero-delay-feedback.md),
-  [knob laws and glide](docs/techniques/knob-laws-and-glide.md), [guards](docs/techniques/guards.md).
+  [knob laws and glide](docs/techniques/knob-laws-and-glide.md), [guards](docs/techniques/guards.md),
+  [a smooth JFET cutoff](docs/techniques/smooth-jfet-cutoff.md).
 - **Methods derived in this project:** [antialiasing inside a feedback solve](docs/techniques/aliasing-in-feedback-solves.md),
   [gain staging](docs/techniques/gain-staging.md), [Clip as a character knob](docs/techniques/clip-character.md),
   [realistic sag](docs/techniques/realistic-sag.md), [reference-derived limits](docs/techniques/reference-derived-limits.md),
@@ -73,6 +75,7 @@ our measurements and where it's used.
 ```sh
 cmake -S . -B build && cmake --build build && ctest --test-dir build      # unit tests (also: emcmake cmake ... for WASM)
 python3 tools/design_halfband.py --check include/rootstock/dsp/halfband_designs.h
+python3 tools/jfet_spice.py --check tests/data/jfet_ngspice.h                 # needs ngspice: re-runs its level-2 J201
 python3 tools/measure_all.py                                              # needs numpy + scipy; writes docs/measurements/
 ```
 

@@ -1,0 +1,35 @@
+* J201 with a smooth cutoff: the Parker-Skellern JFET (ngspice NJF level=2) fitted to the Fairchild/onsemi level-1 model
+* (j201.lib) above threshold, with real subthreshold conduction below it. See docs/techniques/smooth-jfet-cutoff.md.
+* SPDX-License-Identifier: AGPL-3.0-or-later
+*
+* Channel: Beta, Vto and Lambda are level 1's, P = Q = 2 (the square law), so far above threshold the current is level
+* 1's exactly. Vst = 2 kT/q at 300 K (n = 1: 60 mV/decade below threshold), Z = 0.01 (a slightly rounded triode knee),
+* Xi = 1000 (no early saturation), Vbi = Pb = 0.5 V. The C++ twin is rootstock::dsp::j201::kSmooth (include/rootstock/dsp/jfet.h).
+*
+* Two forms:
+*   J201   drop-in .model: use it exactly as the level-1 card ("J1 d g s J201"). Its gate diode is diffusion only
+*          (Is 114.5f, N 1: the same as level 1 without the Isr/Nr recombination term), and its capacitances follow
+*          level 2's charge model (Cgs: Cgs0 / sqrt(1 - Vgs/Vbi); Cgd: constant, set to level 1's value at Vgd = -5 V).
+*   J201X  subcircuit ("X1 d g s J201X"): the same channel, with level 1's gate junctions and capacitances reproduced
+*          exactly (diffusion + recombination, Cgs0/Cgd0 with M = 0.3876, Pb 0.5, Fc 0.5) and level 1's 1-ohm Rd/Rs.
+*          Only the drain current differs from j201.lib. One side effect: each junction carries a second GMIN
+*          (1e-12 S by default), e.g. 11 pA more leakage at 11 V reverse (IGSS max is 100 pA).
+*
+* Not modelled (level 2 has no temperature scaling; the level-1 card's Betatce/Vtotc/Xti, Alpha/Vk impact
+* ionisation are dropped). ngspice sets the current to exactly 0 below Vgs = Vto - 10 Vst (-1.113 V, where it is under
+* 7.3 fA); the C++ continues the exponential.
+
+.model J201 NJF(level=2 Beta=1.304m Vto=-0.5961 Lambda=2.8m Vst=0.051704 Mvst=0 P=2 Q=2 Z=0.01 Xi=1000 Vbi=0.5
++ Rd=1 Rs=1 Is=114.5f N=1 Cgs=3.002p Cgd=1.60p Fc=0.5 Kf=60.54E-18 Af=0.5)
+
+.subckt J201X d g s
+Rd d di 1
+Rs s si 1
+J1 di g si J201XC
+Dgs g si J201XGS
+Dgd g di J201XGD
+.model J201XC NJF(level=2 Beta=1.304m Vto=-0.5961 Lambda=2.8m Vst=0.051704 Mvst=0 P=2 Q=2 Z=0.01 Xi=1000 Vbi=0.5
++ Is=1e-30 N=1 Cgs=0 Cgd=0 Kf=60.54E-18 Af=0.5)
+.model J201XGS D(Is=114.5f N=1 Isr=1.091p Nr=2 Cjo=3.002p M=0.3876 Vj=0.5 Fc=0.5)
+.model J201XGD D(Is=114.5f N=1 Isr=1.091p Nr=2 Cjo=4.06p M=0.3876 Vj=0.5 Fc=0.5)
+.ends J201X
