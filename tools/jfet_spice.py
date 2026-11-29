@@ -134,7 +134,23 @@ def main():
             live = ((np.where(d >= 0, v, v - d) - j201_ps.VTO) / j201_ps.VST >= -10) & (np.abs(i) > 1e-18)
             twin = max(twin, float(np.max(np.abs(f(v, d)[live] / i[live] - 1))))
         print(f"hardware/spice/j201_ps.py vs ngspice: worst relative difference {twin:.3g}")
-        sys.exit(0 if worst < 1e-9 and twin < 1e-9 else 1)
+        # the subcircuits as an amp's netlist uses them: each must load (its gate-junction models in scope) and carry the drain
+        # current its channel card gives (J201X: J201XC, J201MX: J201MXC) at a self-biased operating point
+        subs = True
+        for sub, ch in (("J201X", "J201XC"), ("J201MX", "J201MXC")):
+            with tempfile.TemporaryDirectory() as d:
+                cir = os.path.join(d, "s.cir")
+                open(cir, "w").write(f".include {LIB}\nVDD dd 0 18\nVG g 0 0\nX1 d g s {sub}\nRD dd d 47k\nRS s 0 2.2k\n.op\n.control\nrun\n"
+                                     f"print v(d) v(s)\n.endc\n.end\n")
+                r = subprocess.run(["ngspice", "-b", cir], capture_output=True, text=True)
+                out = r.stdout + r.stderr
+                vs = re.search(r"v\(s\) = ([-0-9.e+]+)", out); vd = re.search(r"v\(d\) = ([-0-9.e+]+)", out)
+                ok = r.returncode == 0 and "can't find model" not in out and vs is not None and vd is not None
+                if ok:
+                    i = (18 - float(vd.group(1))) / 47e3; ok = abs(float(vs.group(1)) - 2.2e3 * i) < 1e-6 and 1e-5 < i < 1e-3
+                print(f"{sub}: {'loads and biases' if ok else 'FAILED to load or bias'}" + (f" (Id {1e3 * i:.4f} mA)" if ok else ""))
+                subs &= ok
+        sys.exit(0 if worst < 1e-9 and twin < 1e-9 and subs else 1)
 
 
 if __name__ == "__main__":
