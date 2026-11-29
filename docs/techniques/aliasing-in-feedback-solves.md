@@ -101,12 +101,40 @@ In the "virtual clipper" variant the corners sit where closed-loop gain × gate 
    aliasing is −59 dB in-band at 384 kHz, independent of Master: Q3 and its follower's soft rail, clipping square. The audit's
    item 4 (tabulate Q1 and Q3, then ADAA) is what reaches the masking criterion next.
 
+6. **Quadrature ADAA on one stage of a cascade doesn't reach it (Rindu 2.2).**
+   - **The idea:** average a stage's implicit solve over each sample step, along the inputs' straight path, by
+     quadrature. It is the continuous-time box convolution that ADAA computes in closed form, done numerically for a
+     multi-input solve with no antiderivative.
+   - **Tried on:** Rindu's phase inverter, a J201 long-tailed pair inside the Glass feedback loop, the stage whose tail
+     switching makes the hot-corner aliasing. Two rules:
+     - Simpson: the last sample's solve, one extra solve at the step's midpoint and this sample's, weighted (1, 4, 1)/6;
+     - three-point Gauss-Legendre inside the step: three extra solves, each warm-started from this sample's solution.
+   - **Measured:** a 2637 Hz tone at 0.5 full scale, Volume 10, amp() at 384 kHz. The figure is the worst line below f0 at
+     the speaker, re the fundamental.
+
+     | Variant | Speaker, worst line below f0 | Engine instructions per 48 kHz sample |
+     |---|---|---|
+     | plain solve | −82.3 dB | 27.7k |
+     | Simpson (+1 solve) | −83.8 dB | 33.4k (+21%) |
+     | Gauss, 3 points (+3 solves) | −84.0 dB | 44.1k (+60%) |
+
+   - **Why so little:** once the phase inverter is smoothed, the speaker's worst line (1002 Hz, the 146th harmonic folding
+     at 384 kHz) is made downstream, by the power pair and its limiter (−79 dB re f0 at the limiter, against −78 at the
+     inverter's drains). Each stage of the cascade re-distorts its input at the sample rate, so antialiasing one stage
+     leaves the next to fold its own harmonics. The averaging also lags the loop by half a sample, which needs the same
+     compensation as an in-loop ADAA.
+   - **What did work:** raising the rate of the whole cascade. At 16x everywhere Rindu's Volume 10 corner went from
+     +12 to −6 dB over its masked threshold, for about 1.85x the engine's CPU. The oversampling region of item 1, around
+     everything inside the loop, is the cheaper form of the same.
+   - Quadrature may still suit a single dominant stage with no nonlinear stage after it.
+
 ## How to apply (any amp)
 
 - **Find where the aliasing is made.** Probe each node's in-band aliasing at the inner rate. Gate conduction, the pair and the
   preamp's clippers are separate suspects, so don't assume.
 - **Memoryless curve:** tabulate it and use ADAA.
 - **Clamp with an instantaneous downstream:** polyBLAMP.
-- **Switching inside an implicit loop:** an oversampling region around the loop, resampled outside it.
+- **Switching inside an implicit loop:** an oversampling region around the loop, resampled outside it. Antialiasing one
+  stage of a nonlinear cascade (ADAA, or quadrature over the step) leaves the next stages to fold (item 6).
 - **Present any remaining CPU/quality trade-off as a region with numbers,** never a point exception.
 - Hanwell's LM3886 topology switch sits inside its feedback loop too, and is the same case as the UH-20's pair.
