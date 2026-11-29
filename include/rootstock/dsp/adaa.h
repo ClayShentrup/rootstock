@@ -178,12 +178,16 @@ private:
 };
 
 // First-order ADAA through a tabulated curve (the curve is shared, not owned; many processors can read one table).
+// process(curve, x) takes the curve per call, for an owner that is copied (an engine snapshotted by a web player: a copied
+// pointer would still point at the original's table). The state is the last input only, so a processor must always be given
+// the same curve.
 class TabulatedAdaa1 {
 public:
     explicit TabulatedAdaa1(const TabulatedCurve* curve = nullptr) : c(curve) {}
     void setCurve(const TabulatedCurve* curve) { c = curve; }
     void reset(double x0 = 0) { x1 = x0; }
-    inline double process(double x) { const double y = c->mean(x1, x); x1 = x; return y; }
+    inline double process(double x) { return process(*c, x); }
+    inline double process(const TabulatedCurve& t, double x) { const double y = t.mean(x1, x); x1 = x; return y; }
     double previousInput() const { return x1; }
 
 private:

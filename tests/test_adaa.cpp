@@ -146,6 +146,19 @@ static void tables() {
     CHECK(tab < triv - 10 && std::abs(tab - ad) < 1.0, "table ADAA %.1f dB vs closed-form %.1f, trivial %.1f dB (below f0)", tab, ad, triv);
     std::printf("  tanh table (4097 points) drive 10, below f0: trivial %.1f dB, closed-form ADAA %.1f, table ADAA %.1f dB\n", triv, ad, tab);
 
+    // the per-call curve gives the same as the stored one (and both the segment mean), on steps tiny, medium and wild
+    {
+        TabulatedAdaa1 q(&t), r; double prev = 0, worst = 0, worstR = 0; unsigned s = 7;
+        for (int n = 0; n < 20000; ++n) {
+            s = s * 1664525u + 1013904223u; const double u = (s >> 8) / 16777216.0;
+            const double x = n % 3 ? prev + (u - 0.5) * (n % 2 ? 1e-4 : 0.3) : 9 * (u - 0.5);   // tiny, medium and wild steps
+            const double a = q.process(x), want = t.mean(prev, x), b2 = r.process(t, x);
+            worst = std::max(worst, std::abs(a - want)); worstR = std::max(worstR, std::abs(b2 - a)); prev = x;
+        }
+        CHECK(worst == 0, "process vs the segment mean: %.2g", worst);
+        CHECK(worstR == 0, "process(curve, x) vs the stored curve: %.2g", worstR);
+    }
+
     TabulatedAdaa1 p(&t);
     AllocScope al;
     double acc = 0;
