@@ -237,8 +237,9 @@ rounding and the source/drain swap stays C1.
   1/Vsat = q/Vst + 1/K exactly, the knee's argument a is a multiply-add: no divide. Above u = 40 the exact forms apply
   (Vgs > Vto + 2 V). Below u = −40 (Id < 10⁻⁴⁰ A) S bends to zero by a C1 quadratic.
 - **The knee table.** It holds h(a) for the card's Z: every 1/64 for a < 4, then every 1/4 up to `kneeEnd()`, where h is
-  set to 1 with zero slope. `kneeEnd()` is the first knot past which 1 − h moves the current by under 10⁻⁷: a = 13.8 for
-  Z = 0.01, 129.5 for Z = 10. Past it the stage is saturated, and the evaluation is one lookup:
+  set to 1 with zero slope. `kneeEnd()` is the first knot past which 1 − h moves the current by under 5 × 10⁻⁷ (with r
+  for Vgt up to 1.2 V): a = 5 for Z = 0.01, 47 for Z = 10. Past it the stage is saturated, and the evaluation is one
+  lookup:
   Id = S² (1 + Lambda Vds), gm = 2 S S′ / Vst (1 + Lambda Vds).
 
 gm and gds are the exact derivatives of the function computed, from the tables' own slopes, so a Newton solver sees a
@@ -248,14 +249,14 @@ consistent Jacobian.
 
 | | Fast vs exact |
 |---|---|
-| Id, wherever it exceeds 0.1% of IDSS (Vgs −1.6 to +0.5 V, Vds −2 to 30 V) | 2.6 × 10⁻⁷ |
-| Id, worst absolute anywhere | 1.2 × 10⁻⁴% of IDSS |
+| Id, wherever it exceeds 0.1% of IDSS (Vgs −1.6 to +0.5 V, Vds −2 to 30 V) | 4.5 × 10⁻⁷ |
+| Id, worst absolute anywhere | 1.5 × 10⁻⁴% of IDSS |
 | gm, relative (to \|gm\| + 0.1% IDSS/V) | 6.7 × 10⁻⁶ |
-| Hanwell's three stages, DC transfer | ≤ 0.6 µV |
-| Stage aliasing below f0, exact → fast (cold clipper 1 V; V1 0.6 V) | -90.8 → -90.8 dB; -247.6 → -209.6 dB |
+| Hanwell's three stages, DC transfer | ≤ 7.6 µV |
+| Stage aliasing below f0, exact → fast (cold clipper 1 V; V1 0.6 V) | −247.6 → −209.6 dB; −90.8 → −90.8 dB |
 
-The same holds for a Z = 10 card: within 2.7 × 10⁻⁷, with `kneeEnd` = 129.5. The cold clipper's −210 dB is the C1 joins
-between table cells (the exact model is smooth to the floor at −248 dB): still 96 dB under level 1's −114 dB.
+The same holds for a Z = 10 card: within 3.2 × 10⁻⁷, with `kneeEnd` = 47. The cold clipper's −210 dB comes from the C1
+joins between table cells (the exact model is smooth to the floor at −248 dB). It is still 96 dB under level 1's −114 dB.
 
 **C1, tested.** Fine sweeps (2 µV steps) run across every switch: the table cells, u = ±40, the tail, a = 4,
 `kneeEnd()` and Vds = 0. Between neighbours the current follows its trapezoidal slope to 2 × 10⁻¹⁴ of IDSS, and the slope
@@ -268,19 +269,19 @@ changes by at most about 2.6 Beta × the step: a curvature, not a jump.
 
 | Regime | Chain: level 1 | Chain: exact | Chain: fast | Fast ÷ level 1 | Throughput: level 1 / exact / fast |
 |---|---|---|---|---|---|
-| Saturated (Vgs −0.3 ± 0.1 V, Vds 15 ± 3 V) | 5.4 | 45.8 | 9.7 | 1.8× | 1.7 / 20.8 / 3.4 |
-| Triode and knee (Vgs −0.1 ± 0.1 V, Vds 0.1–0.7 V) | 5.4 | 45.4 | 21.1 | 3.9× | 1.9 / 21.8 / 10.9 |
-| Subthreshold (Vgs −0.9 ± 0.2 V) | 0.6 | 45.7 | 9.7 | 16.0× | 1.0 / 20.7 / 3.4 |
-| A sweep through all of them | 2.4 | 41.9 | 19.1 | 8.0× | 1.1 / 18.5 / 4.4 |
+| Saturated (Vgs −0.3 ± 0.1 V, Vds 15 ± 3 V) | 5.4 | 45.0 | 10.0 | 1.8× | 1.5 / 12.8 / 5.9 |
+| Triode and knee (Vgs −0.1 ± 0.1 V, Vds 0.1–0.7 V) | 5.4 | 44.7 | 20.6 | 3.8× | 3.0 / 12.7 / 5.3 |
+| Subthreshold (Vgs −0.9 ± 0.2 V) | 0.5 | 45.0 | 15.1 | 32.1× | 1.0 / 20.5 / 3.6 |
+| A sweep through all of them | 2.4 | 42.0 | 11.8 | 4.9× | 1.1 / 18.2 / 7.2 |
 
 What this means:
 - **Saturated** (where a stage's operating point sits): one lookup and a few multiplies, 1.8× level 1 in a chain.
-- **In the knee** (a stage driven into triode): a second, dependent lookup, about 3.9×.
+- **In the knee** (a stage driven into triode): a second, dependent lookup, about 3.8×.
 - **Below threshold** level 1 returns zero at once, so any smooth model loses there by construction. The fast path costs
   what it costs saturated.
 
 Against the exact model the fast path is 2–5× faster in a chain. The exact `ParkerSkellern` remains the reference that is
-matched to ngspice. The fast path is tested against it. `saturationIntegral` costs 31 ns.
+matched to ngspice. The fast path is tested against it. `saturationIntegral` costs 22 ns.
 
 ## Adopting it in the amps
 

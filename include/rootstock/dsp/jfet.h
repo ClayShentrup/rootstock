@@ -284,7 +284,7 @@ constexpr ParkerSkellernParams paramsOf() {
 //   a        1/Vsat = q/Vst + 1/(XI (VBI - Vto)) exactly, so a = Vds/Vsat is a multiply-add.
 //   knee     h(a) for the card's Z: cubic Hermite on exact values and slopes, a in [0, 4] every 1/64 and every 1/4 from
 //            there to kneeEnd(), where h is set to 1 with zero slope. kneeEnd() is the first knot past which 1 - h moves
-//            the current by under 1e-7 (a = 13.8 for Z = 0.01, 129.5 for Z = 10). Past it the stage is saturated and the
+//            the current by under 5e-7 (a = 5 for Z = 0.01, 47 for Z = 10). Past it the stage is saturated and the
 //            knee isn't looked up: Id = S^2 (1 + Lambda Vds), gm = 2 S S' / Vst (1 + Lambda Vds).
 //   H        r is taken from S (r = S / (sqrt(Beta) K), exact to r^3), 1/(1 + 2r) as 1 - 2r + 4r^2 (r < 1e-3).
 //
@@ -330,11 +330,13 @@ public:
             d = 0.5 * c * ((x + 1) / p - (x - 1) / m);
             return 2 * x / (p + m);   // (p - m) / 2 without cancellation
         };
-        // where the knee may be called finished: e = 1 - h enters the current as e (e + 2r) / (1 + 2r), r < 2 V / K
+        // where the knee may be called finished: e = 1 - h enters the current as about e (e + 2r), r = Vgt/K. With Vgt up
+        // to 1.2 V (Vgs = Vto + 1.2 V, the gate diode then conducting milliamps) the first knot where that is under 5e-7:
+        // with the u table's 2.6e-7 the fast path stays within 1e-6
         int n = 1;
         for (; n < kCoarseMax; ++n) {
             double d; const double e = 1 - hk(kA1 + double(n) / kCoarseSteps, d);
-            if (e * (e + 4 * kInvK) < 1e-7) break;
+            if (e * (e + 2 * 1.2 * kInvK) < 5e-7) break;
         }
         coarseCells_ = n; a2_ = kA1 + double(n) / kCoarseSteps;
         auto kneeCell = [&](double a0, double step, double* out, bool last) {
@@ -354,7 +356,7 @@ public:
         return {-f.id, -f.gm, f.gm + f.gds};
     }
 
-    // where the knee table ends: the Vds / Vsat past which the current is within 1e-7 of saturated
+    // where the knee table ends: the Vds / Vsat past which the current is within 5e-7 of saturated
     double kneeEnd() const noexcept { return a2_; }
 
 private:
