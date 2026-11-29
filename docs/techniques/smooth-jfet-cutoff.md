@@ -1,10 +1,11 @@
 # A smooth JFET cutoff (the Parker-Skellern J201)
 
 **Header:** `rootstock/dsp/jfet.h` (`ParkerSkellern`, `FastParkerSkellern<Card>`, `ShichmanHodges`, `JfetEval`; cards
-`j201::kSmooth` / `j201::Smooth`, `j201::kLevel1`)
+`j201::kSmooth` / `j201::Smooth`, `j201::kMeasured` / `j201::Measured`, `j201::kLevel1`)
 **Model cards:** `hardware/spice/j201_ps.lib` (`.model J201`, `.subckt J201X`); the level-1 original, `hardware/spice/j201.lib`;
 a numpy twin for design scripts, `hardware/spice/j201_ps.py`
-**Tools:** `tools/jfet_spice.py` (ngspice sweeps → `tests/data/jfet_ngspice.h`; the generated series coefficients)
+**Tools:** `tools/jfet_spice.py` (ngspice sweeps → `tests/data/jfet_ngspice.h`; the generated series coefficients);
+`tools/digitize_chart.py` and `tools/fit_j201_knee.py` (the measured knee, from `hardware/spice/data/j201_vishay_output.json`)
 **Measurements:** `tools/measure_jfet.py` → `docs/measurements/jfet.json`
 
 ## What it is
@@ -71,7 +72,7 @@ would be a second implementation to keep in step with the first.
 | P, Q | 2, 2 | Shockley's square law, as level 1 |
 | VST | 51.704 mV = 2 kT/q at 300 K | n = 1: the ideal JFET subthreshold slope, 59.5 mV/decade |
 | MVST | 0 | no drain-induced barrier lowering in the vendor card to carry over |
-| Z | 0.01 | a knee within 0.33% of IDSS of level 1's (see the knee, below) |
+| Z | 0.01 | a knee within 0.33% of IDSS of level 1's. The J201's real knee is much softer: `kMeasured`, Z = 8, below |
 | XI | 1000 | no early saturation (Vsat = Vgt to 3 × 10⁻⁷) |
 | VBI | 0.5 V | level 1's junction potential Pb |
 
@@ -204,11 +205,100 @@ What this shows:
   | 0.03 | 0.84% |
   | 0.1 | 2.1% |
 
-  The datasheet's output curves are for the whole Process 52 family and can't pin Z. Real knees are soft, but how soft can only
-  be measured. The card keeps the knee close to level 1, so the voicing is kept. A softer knee is a separate,
-  sound-changing step: an A/B per amp, and the same Z in the netlist.
+  The smooth card keeps the knee close to level 1, so the voicing is kept. The J201's real knee is far softer. It is fitted
+  to the J201's own output curves in [the measured knee](#the-measured-knee-j201kmeasured-j201measured) below, as
+  `kMeasured`, an A/B for each amp.
 - **Remaining aliasing in the hardest cases** is the stage's own steep waveform: smooth, but faster than the sample period.
   That is what oversampling and ADAA are for.
+
+## The measured knee (`j201::kMeasured`, `j201::Measured`)
+
+`kSmooth` keeps level 1's knee (Z = 0.01). That knee is as non-physical as level 1's cutoff. The square law reaches
+saturation at Vds = Vgt with a curvature jump, and a real JFET rounds that corner off over volts. `kMeasured` is the
+same card with Z fitted to the J201's own output characteristics, not to level 1.
+
+**The data.** Vishay Siliconix's J/SST201 datasheet (Document 70233) plots typical output characteristics for two J201s,
+VGS(off) = −0.7 V and −1.5 V, each:
+- at low Vds (0–0.5 V and 0–1 V), where the knee is;
+- to 20 V, for saturation.
+
+`tools/digitize_chart.py` digitized all four charts from the PDF rendered at 600 dpi:
+- pixels map to values between the charts' own grid lines, since the drafting isn't uniform;
+- curve runs are separated from grid lines by thickness;
+- every curve was checked by overlay.
+
+The points are in `hardware/spice/data/j201_vishay_output.json`.
+- **Not used:** the Fairchild/onsemi output curves, which are for a Process 52 device at VGS(off) = −4.5 V, not a J201.
+- **Not found:** an independent published set of measured J201 curves.
+
+**The fit** (`tools/fit_j201_knee.py` → `docs/measurements/jfet_knee.json`).
+- For each device and each Z on a grid, Beta and Vto are fitted by least squares. Vst, P = Q = 2, Xi, Vbi and
+  Lambda = 5 m/V (between the charts' slopes) are held.
+- So the knee's shape is what's being fitted. Beta and Vto only scale it to each device.
+
+RMS error over both charts, in % of each device's largest current:
+
+| Device | Z = 0.01 | Z = 0.1 | Z = 1 | Z = 3 | Z = 8 | Z = 10 | Z = 30 | Z = 200 |
+|---|---|---|---|---|---|---|---|---|
+| VGS(off) = -0.7 V | 3.92 | 3.77 | 3.35 | 3.19 | 3.12 | 3.11 | 3.09 | 3.08 |
+| VGS(off) = -1.5 V | 2.04 | 1.90 | 1.54 | 1.47 | 1.45 | 1.45 | 1.45 | 1.45 |
+
+Both devices ask for a far softer knee than level 1's:
+- The −1.5 V device has its optimum at Z ≈ 10–30.
+- The −0.7 V device keeps improving slowly toward the model's softest shape.
+- The chosen Z = 8 is the smallest grid value within 0.05 percentage points of each device's best. That is finer than
+  the charts' drafting. Beyond it the shape barely changes.
+
+The two charts of the −0.7 V device disagree with each other by up to 25% on the two lowest curves, which caps that
+device's fit at about 3%. These are typical curves, as drafted by the maker. Measuring Clay's own J201s on a curve tracer
+would settle Z per part.
+
+**What the knee looks like**: Id as a fraction of its saturated value at Vds = k Vgt. It is the same at every Vgs,
+since the knee scales with Vgt:
+
+| Vds / Vgt | 0.25 | 0.5 | 1 | 1.5 | 2 | 3 |
+|---|---|---|---|---|---|---|
+| Level 1 | 0.438 | 0.750 | 1.000 | 1.000 | 1.000 | 1.000 |
+| Smooth (Z = 0.01) | 0.437 | 0.749 | 0.998 | 1.000 | 1.000 | 1.000 |
+| Measured (Z = 8) | 0.427 | 0.699 | 0.920 | 0.975 | 0.990 | 0.998 |
+
+**Hanwell's stages** (`measured_knee` in the measurements). The bias point and small-signal gain don't move: the drain
+sits far past the knee, at a = Vds/Vgt ≈ 50. Only the triode end of the transfer curve changes, where the drain bottoms
+out:
+
+| Stage | Bias drain, smooth → measured | Gain, smooth → measured | Largest difference in the transfer curve |
+|---|---|---|---|
+| V1 (Rd 39k, Rs 1.2k bypassed) | 22.6283 → 22.6283 V | −39.129 → −39.129 | 467.8 mV at +0.39 V in (drain 0.99 → 1.45 V) |
+| V2a (Rd 100k, Rs 2.2k) | 16.9525 → 16.9525 V | −29.153 → −29.153 | 207.4 mV at +0.51 V in (drain 1.10 → 1.31 V) |
+| cold clipper (Rd 68k, Rs 4.7k) | 24.7678 → 24.7678 V | −10.852 → −10.852 | 0.1 mV at +1.50 V in (drain 6.99 → 6.99 V) |
+
+**Aliasing at the triode-knee drives** (below f0, dB re total, 2637 Hz at 384 kHz):
+
+| Stage, drive | Level 1 | Smooth | Measured | Measured, fast path |
+|---|---|---|---|---|
+| V1 (Rd 39k, Rs 1.2k bypassed), 0.6 V peak | −89.1 | −90.8 | −117.5 | −117.5 |
+| V2a (Rd 100k, Rs 2.2k), 0.7 V peak | −91.8 | −92.7 | −132.5 | −132.4 |
+| cold clipper (Rd 68k, Rs 4.7k), 2 V peak | −95.2 | −100.0 | −147.3 | −147.3 |
+
+At the drives where level 1's knee set the floor, the measured knee removes 27–47 dB of the folded energy. The fast path
+gives the same result.
+
+**Cost.** `FastParkerSkellern<j201::Measured>` uses the same fast path. Its knee table runs to `kneeEnd()` = 46 instead of
+5, so a stage near the knee pays for the second lookup more often:
+
+| Regime (chain, ns) | Level 1 | Smooth, fast | Measured, fast |
+|---|---|---|---|
+| saturated | 5.4 | 10.2 | 12.2 |
+| knee | 8.9 | 21.3 | 21.1 |
+| sweep | 3.9 | 11.8 | 14.7 |
+
+**To A/B:**
+- **Engine:** `FastParkerSkellern<j201::Measured>` (or `ParkerSkellern(j201::kMeasured)`) in place of the `Smooth` card.
+- **Netlist:** `.model J201M` / `.subckt J201MX` in `hardware/spice/j201_ps.lib`, the same gate junctions as `J201X`.
+- **Design scripts:** `j201_ps.ids_measured`.
+
+The voicing changes only where a stage is driven into triode, by design. Each amp should A/B it there, with the same
+card in the netlist.
 
 ## The fast path (`FastParkerSkellern<Card>`)
 

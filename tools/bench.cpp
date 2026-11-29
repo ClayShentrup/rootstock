@@ -81,6 +81,7 @@ int main() {
         const ParkerSkellern ps(j201::kSmooth);
         const ShichmanHodges l1(j201::kLevel1);
         static const FastParkerSkellern<j201::Smooth> fs;
+        static const FastParkerSkellern<j201::Measured> fm;
         static double vg[4096], vd[4096];
         auto fill = [&](int regime) {
             for (int i = 0; i < 4096; ++i) {
@@ -107,10 +108,11 @@ int main() {
             auto L = [&](double a, double b) { return l1.eval(a, b); };
             auto E = [&](double a, double b) { return ps.eval(a, b); };
             auto F = [&](double a, double b) { return fs.eval(a, b); };
+            auto M = [&](double a, double b) { return fm.eval(a, b); };
             auto Z = [&](double a, double b) { return JfetEval{a, b, 0}; };
             std::printf("{\"what\":\"jfet\",\"regime\":\"%s\",\"chain_loop\":%.2f,\"chain_level1\":%.2f,\"chain_exact\":%.2f,"
-                        "\"chain_fast\":%.2f,\"thru_level1\":%.2f,\"thru_exact\":%.2f,\"thru_fast\":%.2f}\n", names[reg],
-                        chain(Z), chain(L), chain(E), chain(F), thru(L), thru(E), thru(F));
+                        "\"chain_fast\":%.2f,\"chain_fast_measured\":%.2f,\"thru_level1\":%.2f,\"thru_exact\":%.2f,\"thru_fast\":%.2f}\n", names[reg],
+                        chain(Z), chain(L), chain(E), chain(F), chain(M), thru(L), thru(E), thru(F));
         }
         std::printf("{\"what\":\"jfet_integral\",\"smooth_sat_integral\":%.2f}\n",
                     nsPerSample([&](int n) { double acc = 0; for (int i = 0; i < n; ++i) acc += ps.saturationIntegral(vg[i & 4095]); sink = acc; }, N));

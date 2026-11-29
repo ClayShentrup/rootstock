@@ -253,9 +253,17 @@ inline constexpr ShichmanHodgesParams kLevel1{1.304e-3, -0.5961, 2.8e-3};
 // ideal JFET's 60 mV/decade); Z = 0.01 (a knee 0.3% of IDSS softer than level 1's); XI 1000 and VBI = Pb = 0.5 V
 inline constexpr ParkerSkellernParams kSmooth{1.304e-3, -0.5961, 2.8e-3, 0.051704, 0.0, 2.0, 2.0, 0.01, 1000.0, 0.5};
 
-// the same card as a type, for FastParkerSkellern<Card> (P = Q = 2 and MVST = 0 are implied)
+// the J201 with its measured knee (hardware/spice/j201_ps.lib, J201M / J201MX): kSmooth with Z = 8, fitted to the J201's
+// own output characteristics (the Vishay Siliconix datasheet's typical curves, tools/fit_j201_knee.py), not to level 1.
+// The real knee is much softer than level 1's: at Vds = Vgt the current is 92% of saturated, not 100%.
+inline constexpr ParkerSkellernParams kMeasured{1.304e-3, -0.5961, 2.8e-3, 0.051704, 0.0, 2.0, 2.0, 8.0, 1000.0, 0.5};
+
+// the same cards as types, for FastParkerSkellern<Card> (P = Q = 2 and MVST = 0 are implied)
 struct Smooth {
     static constexpr double beta = 1.304e-3, vto = -0.5961, lambda = 2.8e-3, vst = 0.051704, z = 0.01, xi = 1000.0, vbi = 0.5;
+};
+struct Measured {
+    static constexpr double beta = 1.304e-3, vto = -0.5961, lambda = 2.8e-3, vst = 0.051704, z = 8.0, xi = 1000.0, vbi = 0.5;
 };
 }  // namespace j201
 
@@ -284,8 +292,8 @@ constexpr ParkerSkellernParams paramsOf() {
 //   a        1/Vsat = q/Vst + 1/(XI (VBI - Vto)) exactly, so a = Vds/Vsat is a multiply-add.
 //   knee     h(a) for the card's Z: cubic Hermite on exact values and slopes, a in [0, 4] every 1/64 and every 1/4 from
 //            there to kneeEnd(), where h is set to 1 with zero slope. kneeEnd() is the first knot past which 1 - h moves
-//            the current by under 5e-7 (a = 5 for Z = 0.01, 47 for Z = 10). Past it the stage is saturated and the
-//            knee isn't looked up: Id = S^2 (1 + Lambda Vds), gm = 2 S S' / Vst (1 + Lambda Vds).
+//            the current by under 5e-7 (a = 5 for Z = 0.01; 46 for Z = 8, the measured knee). Past it the stage is
+//            saturated and the knee isn't looked up: Id = S^2 (1 + Lambda Vds), gm = 2 S S' / Vst (1 + Lambda Vds).
 //   H        r is taken from S (r = S / (sqrt(Beta) K), exact to r^3), 1/(1 + 2r) as 1 - 2r + 4r^2 (r < 1e-3).
 //
 // gm and gds are the exact derivatives of the function computed (the tables' own slopes), so a Newton solver sees a
