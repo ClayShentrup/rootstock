@@ -168,8 +168,9 @@ static void tables() {
     CHECK(al.count() == 0 && std::isfinite(acc), "process allocated %ld times", al.count());
 }
 
-// NaN and out-of-range inputs never index outside the table: a NaN reads as the low end, infinities and huge values take
-// the end branches, and a degenerate table (xmin == xmax) still answers. Before the guard, (int)NaN indexed at random.
+// NaN and out-of-range inputs never cast or index outside the table, and a NaN propagates: it reaches the output (where
+// a divergence guard sees it) instead of being mapped to a finite value. Before the guard, (int)NaN indexed at random.
+// Run under UBSan with float-cast-overflow (the CI Sanitize job) this is also the "no UB" check.
 static void nanAndRange() {
     const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
     for (auto ends : {TabulatedCurve::Ends::Hold, TabulatedCurve::Ends::Extend}) {
@@ -177,26 +178,37 @@ static void nanAndRange() {
         TabulatedCurve c;
         c.sample([](double x) { return std::tanh(3 * x) + 0.5; }, 257, -2, 2, ends);
         const char* tag = ext ? "Extend" : "Hold";
-        CHECK(c.f(nan) == c.f(-2) && c.df(nan) == c.df(-2) && c.F(nan) == c.F(-2), "%s: f, df, F of NaN = the low end", tag);
-        CHECK(c.mean(nan, nan) == c.f(-2) && c.mean(nan, 1) == c.mean(-2, 1) && c.mean(1, nan) == c.mean(1, -2),
-              "%s: mean with a NaN end = the mean from the low end", tag);
+        CHECK(std::isnan(c.f(nan)) && std::isnan(c.df(nan)) && std::isnan(c.F(nan)), "%s: f, df, F of NaN are NaN", tag);
+        CHECK(std::isnan(c.mean(nan, nan)) && std::isnan(c.mean(nan, 1)) && std::isnan(c.mean(1, nan)) && std::isnan(c.mean(-5, nan))
+              && std::isnan(c.mean(nan, 5)), "%s: mean with a NaN end is NaN", tag);
         bool fin = true;
         // (Extend's F grows as x^2, so it overflows to Inf past about 1e154: a value, not an index)
         const double big = ext ? 1e100 : 1e300;
         for (double x : {big, -big, 2e9, -2e9, std::nextafter(2.0, 0.0), 2.0, -2.0, std::nextafter(-2.0, 0.0)})
             fin = fin && std::isfinite(c.f(x)) && std::isfinite(c.df(x)) && std::isfinite(c.F(x)) && std::isfinite(c.mean(x, 0.3));
         CHECK(fin, "%s: f, df, F, mean finite for huge and end-adjacent inputs", tag);
-        CHECK(ext ? (c.f(inf) == inf && c.f(-inf) == -inf) : (c.f(inf) == c.f(2) && c.f(-inf) == c.f(-2)),
-              "%s: infinities take the end branches", tag);
-        TabulatedAdaa1 p(&c); double acc = 0; bool ok = true;
-        for (int n = 0; n < 64; ++n) { const double y = p.process(n == 20 ? nan : std::sin(0.3 * n)); ok = ok && std::isfinite(y); acc += y; }
-        CHECK(ok && std::isfinite(acc), "%s: ADAA through a NaN sample stays finite", tag);
+        // infinities take the end branches (no cast, no index); the values are whatever the arithmetic gives
+        if (ext) CHECK(c.f(inf) == inf && c.f(-inf) == -inf, "Extend: f(+/-Inf) = +/-Inf (sloped ends)");
+        else CHECK(c.f(inf) == c.f(2) && c.f(-inf) == c.f(-2) && std::isnan(c.mean(0, inf)), "Hold: f(+/-Inf) = the end values; mean to Inf is NaN");
+        // ADAA: a NaN sample comes out as NaN (this sample and the next, whose segment starts at it), then it recovers
+        TabulatedAdaa1 p(&c); bool seen = false, after = true;
+        for (int n = 0; n < 64; ++n) {
+            const double y = p.process(n == 20 ? nan : std::sin(0.3 * n));
+            if (n == 20 || n == 21) seen = (n == 20 ? std::isnan(y) : seen && std::isnan(y)); else after = after && std::isfinite(y);
+        }
+        CHECK(seen && after, "%s: ADAA passes a NaN sample through as NaN, finite before and after", tag);
+    }
+    {   // Extend with a flat end slope: f(Inf) = y + 0 * Inf is NaN (an Inf input made visible, not hidden)
+        TabulatedCurve flatEnd; const double s3[3] = {0, 1, 1}; flatEnd.build(s3, 3, -1, 1, TabulatedCurve::Ends::Extend);
+        CHECK(std::isnan(flatEnd.f(inf)), "Extend, flat end slope: f(Inf) is NaN");
     }
     TabulatedCurve flat;
     const double s2[2] = {0.25, 0.75};
     flat.build(s2, 2, 1, 1);
     CHECK(std::isfinite(flat.f(1)) && std::isfinite(flat.f(0)) && std::isfinite(flat.f(2)) && std::isfinite(flat.mean(0, 2)),
           "degenerate table (xmin == xmax) answers finitely");
+    // the closed-form curves pass a NaN too (CubicCurve's f gave -2/3)
+    CHECK(std::isnan(CubicCurve::f(nan)) && std::isnan(HardClipCurve::f(nan)) && std::isnan(TanhCurve::f(nan)), "closed forms: f(NaN) is NaN");
 }
 
 int main() {

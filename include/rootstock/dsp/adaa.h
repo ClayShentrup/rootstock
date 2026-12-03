@@ -45,7 +45,7 @@ struct AlgebraicCurve {   // x / sqrt(1 + x^2)
     static double df(double x) { const double s = 1 + x * x; return 1 / (s * std::sqrt(s)); }
 };
 struct CubicCurve {   // x - x^3/3 inside |x| <= 1, +/- 2/3 outside (C1 at the knee)
-    static double f(double x) { return std::abs(x) <= 1 ? x - x * x * x / 3 : (x > 0 ? 2.0 / 3 : -2.0 / 3); }
+    static double f(double x) { return std::abs(x) <= 1 ? x - x * x * x / 3 : (x > 0 ? 2.0 / 3 : x < 0 ? -2.0 / 3 : x); }   // (a NaN stays NaN)
     static double F(double x) {
         const double a = std::abs(x);
         return a <= 1 ? 0.5 * x * x - x * x * x * x / 12 : 2.0 / 3 * a - 0.25;   // continuous at |x| = 1: 1/2 - 1/12 = 2/3 - 1/4
@@ -128,35 +128,35 @@ public:
     double xmin() const { return x0; }
     double xmax() const { return x0 + h * (double)(y.size() - 1); }
 
-    // NaN- and range-safe: a NaN input reads as the low end (x = xmin), and the cell index is taken only when
-    // 0 < u < last, so no input (NaN, +/-Inf, huge, or a degenerate xmin == xmax table) casts out of range.
-    // Infinities take the end branches: finite with Ends::Hold, +/-Inf with Ends::Extend.
+    // Cast- and index-safe, and NaN-visible: the cell index is taken only when 0 < u < last (negated comparisons, so a NaN
+    // u falls to the low branch), and there a NaN input is returned as NaN. No input (NaN, +/-Inf, huge, or a degenerate
+    // xmin == xmax table) casts out of int range or reads outside the samples, and a NaN reaches the output, where a
+    // divergence guard can see it (mapping it to a finite value would hide a stuck upstream state as a silent DC).
+    // Infinities take the end branches and give whatever the arithmetic gives: Hold's f(+/-Inf) is the end value, but
+    // mean() with an infinite end is NaN; Extend's f(+/-Inf) is +/-Inf, or NaN where the end slope is 0.
 
     // the interpolant
     inline double f(double x) const {
-        x = orLow(x);
         const double u = (x - x0) * ih;
         const int last = (int)y.size() - 1;
-        if (!(u > 0)) return y[0] + (e == Ends::Extend ? sl0 * (x - x0) : 0.0);
+        if (!(u > 0)) return x != x ? x : y[0] + (e == Ends::Extend ? sl0 * (x - x0) : 0.0);
         if (u >= last) return y[(size_t)last] + (e == Ends::Extend ? sl1 * (x - xmax()) : 0.0);
         const int i = (int)u; const double t = u - i;
         return y[(size_t)i] + t * (y[(size_t)i + 1] - y[(size_t)i]);
     }
     inline double df(double x) const {
-        x = orLow(x);
         const double u = (x - x0) * ih;
         const int last = (int)y.size() - 1;
-        if (!(u > 0)) return e == Ends::Extend ? sl0 : 0.0;
+        if (!(u > 0)) return x != x ? x : (e == Ends::Extend ? sl0 : 0.0);
         if (u >= last) return e == Ends::Extend ? sl1 : 0.0;
         const int i = (int)u;
         return (y[(size_t)i + 1] - y[(size_t)i]) * ih;
     }
     // an antiderivative of the interpolant (exact)
     inline double F(double x) const {
-        x = orLow(x);
         const double u = (x - x0) * ih;
         const int last = (int)y.size() - 1;
-        if (!(u > 0)) { const double d = x - x0; return y[0] * d + (e == Ends::Extend ? 0.5 * sl0 * d * d : 0.0); }
+        if (!(u > 0)) { if (x != x) return x; const double d = x - x0; return y[0] * d + (e == Ends::Extend ? 0.5 * sl0 * d * d : 0.0); }
         if (u >= last) { const double d = x - xmax(); return P[(size_t)last] + y[(size_t)last] * d + (e == Ends::Extend ? 0.5 * sl1 * d * d : 0.0); }
         const int i = (int)u; const double t = u - i;
         return P[(size_t)i] + h * t * (y[(size_t)i] + 0.5 * t * (y[(size_t)i + 1] - y[(size_t)i]));
@@ -165,7 +165,6 @@ public:
     // at the midpoint, exactly; across pieces it is the length-weighted mix of the two partial pieces' midpoints plus the
     // whole pieces between, so there is no F(b) - F(a) cancellation when b is close to a.
     inline double mean(double a, double b) const {
-        a = orLow(a); b = orLow(b);
         if (a == b) return f(a);
         if (b < a) std::swap(a, b);
         const int last = (int)y.size() - 1;
@@ -180,7 +179,6 @@ public:
     }
 
 private:
-    inline double orLow(double x) const { return x == x ? x : x0; }   // NaN -> the low end
     std::vector<double> y, P;
     double x0 = 0, h = 1, ih = 1, sl0 = 0, sl1 = 0;
     Ends e = Ends::Hold;

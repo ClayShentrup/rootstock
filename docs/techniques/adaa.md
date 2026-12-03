@@ -57,12 +57,17 @@ a cell boundary is under 1e-14 for gaps from 1e-16 to 1e-4.
 **Ends.** Beyond the table the curve either holds its end values (`Ends::Hold`) or continues with its end slopes
 (`Ends::Extend`). The antiderivative follows suit.
 
-**NaN and range safety.** A NaN input reads as the low end (x = xmin), and a cell index is taken only strictly inside the
-table (0 < u < n − 1), so no input — NaN, ±Inf, 1e300, or a degenerate xmin = xmax table — casts out of `int` range or
-indexes outside the samples. Before this, `(int)NaN` was undefined behaviour: on arm64 the test binary died with SIGBUS,
-and UBSan (`-fsanitize=float-cast-overflow`) flagged `f` and `mean`'s cell lookup. Infinities take the end branches: finite
-under `Ends::Hold`, ±Inf under `Ends::Extend` (whose F grows as x², so it overflows to Inf past about 1e154 — a value, not
-an index). Tested in `tests/test_adaa.cpp` (`nanAndRange`).
+**NaN and range safety.** The cell index is taken only strictly inside the table (0 < u < n − 1, by negated comparisons,
+so a NaN u falls to the low branch), and there a NaN input is returned as NaN. No input — NaN, ±Inf, 1e300, or a degenerate
+xmin = xmax table — casts out of `int` range or indexes outside the samples, and a NaN *propagates*: it reaches the
+output, where a divergence guard (`guards.md`) sees it and resets. Mapping it to a finite value instead (an earlier draft
+read NaN as xmin) would pin a stuck upstream state at f(xmin), finite and in bounds, so the guard never trips and the amp
+silently goes to DC. Before the guard, `(int)NaN` was undefined behaviour: on arm64 the test binary died with SIGBUS, and
+UBSan (`-fsanitize=float-cast-overflow`, now in the CI Sanitize job) flagged `f` and `mean`'s cell lookup. Infinities take
+the end branches and give whatever the arithmetic gives: under `Ends::Hold` f(±Inf) is the end value but a mean with an
+infinite end is NaN; under `Ends::Extend` f(±Inf) is ±Inf, or NaN where the end slope is 0. `KMethodTable::y`/`u` read
+through the same table and `CubicCurve::f` now passes NaN too (it gave −2/3). Same cost as before on in-range input (the
+guard is in the cold branch). Tested in `tests/test_adaa.cpp` (`nanAndRange`) and `tests/test_zdf.cpp` (`kMethod`).
 
 **The costs.**
 - **Half-sample delay.** First-order ADAA delays the signal by half a sample. Outside a feedback loop that doesn't matter.
