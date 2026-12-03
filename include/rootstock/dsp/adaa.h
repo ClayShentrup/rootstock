@@ -128,28 +128,35 @@ public:
     double xmin() const { return x0; }
     double xmax() const { return x0 + h * (double)(y.size() - 1); }
 
+    // NaN- and range-safe: a NaN input reads as the low end (x = xmin), and the cell index is taken only when
+    // 0 < u < last, so no input (NaN, +/-Inf, huge, or a degenerate xmin == xmax table) casts out of range.
+    // Infinities take the end branches: finite with Ends::Hold, +/-Inf with Ends::Extend.
+
     // the interpolant
     inline double f(double x) const {
+        x = orLow(x);
         const double u = (x - x0) * ih;
         const int last = (int)y.size() - 1;
-        if (u <= 0) return y[0] + (e == Ends::Extend ? sl0 * (x - x0) : 0.0);
+        if (!(u > 0)) return y[0] + (e == Ends::Extend ? sl0 * (x - x0) : 0.0);
         if (u >= last) return y[(size_t)last] + (e == Ends::Extend ? sl1 * (x - xmax()) : 0.0);
         const int i = (int)u; const double t = u - i;
         return y[(size_t)i] + t * (y[(size_t)i + 1] - y[(size_t)i]);
     }
     inline double df(double x) const {
+        x = orLow(x);
         const double u = (x - x0) * ih;
         const int last = (int)y.size() - 1;
-        if (u <= 0) return e == Ends::Extend ? sl0 : 0.0;
+        if (!(u > 0)) return e == Ends::Extend ? sl0 : 0.0;
         if (u >= last) return e == Ends::Extend ? sl1 : 0.0;
         const int i = (int)u;
         return (y[(size_t)i + 1] - y[(size_t)i]) * ih;
     }
     // an antiderivative of the interpolant (exact)
     inline double F(double x) const {
+        x = orLow(x);
         const double u = (x - x0) * ih;
         const int last = (int)y.size() - 1;
-        if (u <= 0) { const double d = x - x0; return y[0] * d + (e == Ends::Extend ? 0.5 * sl0 * d * d : 0.0); }
+        if (!(u > 0)) { const double d = x - x0; return y[0] * d + (e == Ends::Extend ? 0.5 * sl0 * d * d : 0.0); }
         if (u >= last) { const double d = x - xmax(); return P[(size_t)last] + y[(size_t)last] * d + (e == Ends::Extend ? 0.5 * sl1 * d * d : 0.0); }
         const int i = (int)u; const double t = u - i;
         return P[(size_t)i] + h * t * (y[(size_t)i] + 0.5 * t * (y[(size_t)i + 1] - y[(size_t)i]));
@@ -158,10 +165,11 @@ public:
     // at the midpoint, exactly; across pieces it is the length-weighted mix of the two partial pieces' midpoints plus the
     // whole pieces between, so there is no F(b) - F(a) cancellation when b is close to a.
     inline double mean(double a, double b) const {
+        a = orLow(a); b = orLow(b);
         if (a == b) return f(a);
         if (b < a) std::swap(a, b);
         const int last = (int)y.size() - 1;
-        auto cell = [&](double x) { const double u = (x - x0) * ih; return u < 0 ? -1 : (u >= last ? last : (int)u); };
+        auto cell = [&](double x) { const double u = (x - x0) * ih; return !(u >= 0) ? -1 : (u >= last ? last : (int)u); };
         const int ca = cell(a), cb = cell(b);
         if (ca == cb) return f(0.5 * (a + b));
         // boundaries: the right edge of a's cell and the left edge of b's cell
@@ -172,6 +180,7 @@ public:
     }
 
 private:
+    inline double orLow(double x) const { return x == x ? x : x0; }   // NaN -> the low end
     std::vector<double> y, P;
     double x0 = 0, h = 1, ih = 1, sl0 = 0, sl1 = 0;
     Ends e = Ends::Hold;

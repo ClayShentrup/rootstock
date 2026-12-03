@@ -57,6 +57,13 @@ a cell boundary is under 1e-14 for gaps from 1e-16 to 1e-4.
 **Ends.** Beyond the table the curve either holds its end values (`Ends::Hold`) or continues with its end slopes
 (`Ends::Extend`). The antiderivative follows suit.
 
+**NaN and range safety.** A NaN input reads as the low end (x = xmin), and a cell index is taken only strictly inside the
+table (0 < u < n − 1), so no input — NaN, ±Inf, 1e300, or a degenerate xmin = xmax table — casts out of `int` range or
+indexes outside the samples. Before this, `(int)NaN` was undefined behaviour: on arm64 the test binary died with SIGBUS,
+and UBSan (`-fsanitize=float-cast-overflow`) flagged `f` and `mean`'s cell lookup. Infinities take the end branches: finite
+under `Ends::Hold`, ±Inf under `Ends::Extend` (whose F grows as x², so it overflows to Inf past about 1e154 — a value, not
+an index). Tested in `tests/test_adaa.cpp` (`nanAndRange`).
+
 **The costs.**
 - **Half-sample delay.** First-order ADAA delays the signal by half a sample. Outside a feedback loop that doesn't matter.
   Inside one it does; see `zero-delay-feedback.md`.
