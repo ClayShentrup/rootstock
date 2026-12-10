@@ -285,20 +285,26 @@ constexpr ParkerSkellernParams paramsOf() {
 //
 // where S^2 is the saturated current and H is exactly 0 at Vds = 0 and exactly 1 in saturation.
 //
-//   u table  per cell of 1/8 in u over [-40, 40], cubic Hermite coefficients of S(u) and of q(u) = 1/sp(u), from exact
-//            values and slopes (so both are C1), one 64-byte line per cell. Errors under 6.4e-7 of S and q, and under
-//            1.3e-7 of S for u > -1. Above u = 40 the exact forms are used (a divide; Vgs > Vto + 2 V). Below u = -40
-//            (Id < 1e-40 A) S bends to zero by a C1 quadratic over 2 units of u.
+//   u table  per cell of 1/16 in u over [-40, 40], cubic Hermite coefficients of S(u) and of q(u) = 1/sp(u), from exact
+//            values and slopes (so both are C1), one 64-byte line per cell. Errors under 4e-8 of S and q, under 8.2e-9 of S
+//            and 3.4e-8 of q for u > -1, and under 7.3e-10 / 1.1e-8 for u > 2 (a biased stage). (Until fid05 every 1/8: 16 times
+//            those, 6.4e-7 / 1.3e-7; the error is periodic in the cell, and a note sweeping the cells read it as harmonics
+//            just over the true ones at a clean UH-20's speaker.) Above u = 40 the exact forms are used (a divide; Vgs > Vto
+//            + 2 V). Below u = -40 (Id < 1e-40 A) S bends to zero by a C1 quadratic over 2 units of u.
 //   a        1/Vsat = q/Vst + 1/(XI (VBI - Vto)) exactly, so a = Vds/Vsat is a multiply-add.
-//   knee     h(a) for the card's Z: cubic Hermite on exact values and slopes, a in [0, 4] every 1/64 and every 1/4 from
-//            there to kneeEnd(), where h is set to 1 with zero slope. kneeEnd() is the first knot past which 1 - h moves
-//            the current by under 5e-7 (a = 5 for Z = 0.01; 46 for Z = 8, the measured knee). Past it the stage is
-//            saturated and the knee isn't looked up: Id = S^2 (1 + Lambda Vds), gm = 2 S S' / Vst (1 + Lambda Vds).
+//   knee     h(a) for the card's Z: cubic Hermite on exact values and slopes, a in [0, 4] every 1/64; from a = 4 on, in
+//            t = 1 / (sqrt(1+Z) a) over (0, 1/(4 sqrt(1+Z))] in 64 cells, where h = 2 / (sqrt((1+t)^2 + Z t^2) + sqrt((1-t)^2 +
+//            Z t^2)) is smooth (even in t) and exactly 1 at t = 0 (a = infinity): within 4e-12 for the measured knee, with no
+//            end. (Until fid05 the knee ran in a every 1/4 to kneeEnd() and was set to 1 with zero slope from there: that
+//            truncation, up to 5e-7 of the current, and its C1 join were what a stage near saturation read as harmonics, 30 dB
+//            over the true ones at the speaker of a clean UH-20; the 1/4 cells were within 8.8e-8.) kneeEnd() stays the
+//            first a past which 1 - h moves the current by under 5e-7 (a = 5 for Z = 0.01; 46 for Z = 8): a solver's early
+//            exit may treat the device as S^2 (1 + Lambda Vds) there, with its own margin.
 //   H        r is taken from S (r = S / (sqrt(Beta) K), exact to r^3), 1/(1 + 2r) as 1 - 2r + 4r^2 (r < 1e-3).
 //
 // gm and gds are the exact derivatives of the function computed (the tables' own slopes), so a Newton solver sees a
 // consistent Jacobian. Against ParkerSkellern (the exact model, and so ngspice) the current is within 1e-6 wherever it
-// exceeds 0.1% of IDSS (tests/test_jfet.cpp). The object holds its tables (about 60 kB): construct it once (a static
+// exceeds 0.1% of IDSS (tests/test_jfet.cpp). The object holds its tables (about 92 kB): construct it once (a static
 // const in the kit), not per call. eval() is allocation-free.
 template <class Card>
 class FastParkerSkellern {
@@ -322,7 +328,7 @@ public:
         };
         double S0, dS0, q0, dq0;
         knot(kU0, S0, dS0, q0, dq0);
-        tail_ = S0;
+        sTail_ = S0;
         for (int k = 0; k < kCells; ++k) {
             const double ua = kU0 + double(k) / kSteps, h = 1.0 / kSteps;
             double S1, dS1, q1, dq1;
@@ -346,14 +352,24 @@ public:
             double d; const double e = 1 - hk(kA1 + double(n) / kCoarseSteps, d);
             if (e * (e + 2 * 1.2 * kInvK) < 5e-7) break;
         }
-        coarseCells_ = n; a2_ = kA1 + double(n) / kCoarseSteps;
-        auto kneeCell = [&](double a0, double step, double* out, bool last) {
-            double d0, d1; const double y0 = hk(a0, d0); double y1 = hk(a0 + step, d1), m1 = d1 * step;
-            if (last) { y1 = 1; m1 = 0; }   // h = 1, h' = 0 from kneeEnd() on: a C1 join
-            hermite(y0, d0 * step, y1, m1, out);
+        a2_ = kA1 + double(n) / kCoarseSteps;
+        auto kneeCell = [&](double a0, double step, double* out) {
+            double d0, d1; const double y0 = hk(a0, d0), y1 = hk(a0 + step, d1);
+            hermite(y0, d0 * step, y1, d1 * step, out);
         };
-        for (int k = 0; k < kFine; ++k) kneeCell(double(k) / kFineSteps, 1 / kFineSteps, fine_[k], false);
-        for (int k = 0; k < n; ++k) kneeCell(kA1 + double(k) / kCoarseSteps, 1 / kCoarseSteps, coarse_[k], k == n - 1);
+        for (int k = 0; k < kFine; ++k) kneeCell(double(k) / kFineSteps, 1 / kFineSteps, fine_[k]);
+        // the tail, in t = 1 / (c a): h(t) = 2 / (P + M), P = sqrt((1+t)^2 + Z t^2), M = sqrt((1-t)^2 + Z t^2), exact values and slopes
+        c_ = c; tScale_ = kTail * c * kA1;   // cells per unit t: t runs over (0, 1/(c a1)]
+        auto ht = [&](double t, double& d) {
+            const double P = std::sqrt((1 + t) * (1 + t) + kZ * t * t), M = std::sqrt((1 - t) * (1 - t) + kZ * t * t), s = P + M;
+            d = -2 / (s * s) * (((1 + t) + kZ * t) / P + (kZ * t - (1 - t)) / M);
+            return 2 / s;
+        };
+        for (int k = 0; k < kTail; ++k) {
+            const double t0 = double(k) / tScale_, t1 = double(k + 1) / tScale_, w = 1 / tScale_;
+            double d0, d1; const double y0 = ht(t0, d0), y1 = ht(t1, d1);
+            hermite(y0, d0 * w, y1, d1 * w, tail_[k]);
+        }
     }
 
     double id(double vgs, double vds) const noexcept { return eval(vgs, vds).id; }
@@ -364,11 +380,11 @@ public:
         return {-f.id, -f.gm, f.gm + f.gds};
     }
 
-    // where the knee table ends: the Vds / Vsat past which the current is within 5e-7 of saturated
+    // the Vds / Vsat past which the current is within 5e-7 of saturated (the knee itself runs on to a = infinity)
     double kneeEnd() const noexcept { return a2_; }
 
 private:
-    static constexpr int kSteps = 8, kCells = 640, kFine = 256, kCoarseMax = 1024;
+    static constexpr int kSteps = 16, kCells = 1280, kFine = 256, kCoarseMax = 1024, kTail = 64;
     static constexpr double kU0 = -40, kU1 = 40, kFineSteps = 64, kCoarseSteps = 4, kA1 = 4;
 
     // cubic Hermite coefficients in the cell fraction from values and (cell-scaled) slopes at both ends
@@ -376,19 +392,19 @@ private:
         c[0] = y0; c[1] = m0; c[2] = 3 * (y1 - y0) - 2 * m0 - m1; c[3] = 2 * (y0 - y1) + m0 + m1;
     }
 
-    // the knee h(a) and dh/da, for a < kneeEnd()
+    // the knee h(a) and dh/da, for any a >= 0
     inline void knee(double a, double& h, double& dh) const noexcept {
-        const double* c;
-        double f, sc;
-        if (a < kA1) { const double t = a * kFineSteps, fl = std::floor(t); f = t - fl; c = fine_[(int)fl]; sc = kFineSteps; }
-        else {
-            const double t = (a - kA1) * kCoarseSteps, fl = std::floor(t);
-            int i = (int)fl; if (i >= coarseCells_) i = coarseCells_ - 1;
-            f = t - i; c = coarse_[i]; sc = kCoarseSteps;
+        if (a < kA1) {
+            const double t = a * kFineSteps, fl = std::floor(t), f = t - fl, f2 = f * f; const double* c = fine_[(int)fl];
+            h = (c[0] + c[1] * f) + f2 * (c[2] + c[3] * f);
+            dh = ((c[1] + 2 * c[2] * f) + 3 * c[3] * f2) * kFineSteps;
+            return;
         }
-        const double f2 = f * f;
+        const double t = 1 / (c_ * a), s = t * tScale_, fl = std::floor(s);   // t in (0, 1/(c a1)]
+        int i = (int)fl; if (i >= kTail) i = kTail - 1;
+        const double f = s - i, f2 = f * f; const double* c = tail_[i];
         h = (c[0] + c[1] * f) + f2 * (c[2] + c[3] * f);
-        dh = ((c[1] + 2 * c[2] * f) + 3 * c[3] * f2) * sc;
+        dh = -((c[1] + 2 * c[2] * f) + 3 * c[3] * f2) * tScale_ * c_ * t * t;   // dh/dt dt/da, dt/da = -c t^2
     }
 
     JfetEval forward(double vgs, double vds) const noexcept {
@@ -409,12 +425,11 @@ private:
         } else {   // u < -40 (Id < 1e-40 A): a C1 quadratic to zero over two units of u; saturated
             const double w = t * (1.0 / kSteps) + 2;
             if (w <= 0) return {0, 0, 0};
-            const double s = 0.25 * tail_ * w * w, ds = 0.5 * tail_ * w, i0 = s * s;
+            const double s = 0.25 * sTail_ * w * w, ds = 0.5 * sTail_ * w, i0 = s * s;
             return {i0 * l, l * 2 * s * ds * kInvVst, kLambda * i0};
         }
         const double is = q * kInvVst + kInvK, a = vds * is;   // a = Vds / Vsat
         const double S2 = S * S;
-        if (a >= a2_) return {S2 * l, l * 2 * S * dS * kInvVst, kLambda * S2};   // saturated: H = 1
         double h, dh;
         knee(a, h, dh);
         const double r = S * invRootBetaK_, w = 1 - 2 * r + 4 * r * r, wr = -2 + 8 * r, e = 1 - h;
@@ -428,9 +443,8 @@ private:
 
     alignas(64) double cells_[kCells][8];
     double fine_[kFine][4];
-    double coarse_[kCoarseMax][4];
-    double rootBeta_ = 0, invRootBetaK_ = 0, tail_ = 0, a2_ = 0;
-    int coarseCells_ = 1;
+    double tail_[kTail][4];
+    double rootBeta_ = 0, invRootBetaK_ = 0, sTail_ = 0, a2_ = 0, c_ = 1, tScale_ = 1;
 };
 
 }  // namespace rootstock::dsp

@@ -321,16 +321,19 @@ S² is the saturated current. H is exactly 0 at Vds = 0 and exactly 1 when satur
 rounding and the source/drain swap stays C1.
 
 **Two tables, built exactly in the constructor:**
-- **The u table.** For each cell of 1/8 over u = (Vgs − Vto)/Vst in [−40, 40] it stores the cubic Hermite coefficients of
+- **The u table.** For each cell of 1/16 over u = (Vgs − Vto)/Vst in [−40, 40] it stores the cubic Hermite coefficients of
   S(u) and of q(u) = 1/sp(u), from exact values and slopes at both knots, in one 64-byte line. Hermite cells on exact
-  slopes join C1. The error is under 6.4 × 10⁻⁷ of S and q, and under 1.3 × 10⁻⁷ of S for u > −1. Since
+  slopes join C1. The error is under 4 × 10⁻⁸ of S and q, under 8.2 × 10⁻⁹ of S and 3.4 × 10⁻⁸ of q for u > −1. (Until
+  2026-12-09 the cells were 1/8, with 16 times those errors; see "Errors a note reads as harmonics" below.) Since
   1/Vsat = q/Vst + 1/K exactly, the knee's argument a is a multiply-add: no divide. Above u = 40 the exact forms apply
   (Vgs > Vto + 2 V). Below u = −40 (Id < 10⁻⁴⁰ A) S bends to zero by a C1 quadratic.
-- **The knee table.** It holds h(a) for the card's Z: every 1/64 for a < 4, then every 1/4 up to `kneeEnd()`, where h is
-  set to 1 with zero slope. `kneeEnd()` is the first knot past which 1 − h moves the current by under 5 × 10⁻⁷ (with r
-  for Vgt up to 1.2 V): a = 5 for Z = 0.01, 47 for Z = 10. Past it the stage is saturated, and the evaluation is one
-  lookup:
-  Id = S² (1 + Lambda Vds), gm = 2 S S′ / Vst (1 + Lambda Vds).
+- **The knee table.** It holds h(a) for the card's Z: every 1/64 for a < 4; from a = 4 on, in t = 1 / (sqrt(1 + Z) a)
+  over (0, 1/(4 sqrt(1 + Z))] in 64 cells, where h = 2 / (sqrt((1 + t)² + Z t²) + sqrt((1 − t)² + Z t²)) is smooth (even
+  in t) and exactly 1 at t = 0 (a = ∞): within 4 × 10⁻¹² for Z = 8, with no end (one divide for 1/a). `kneeEnd()` is
+  still the first a (on a 1/4 grid from 4) past which 1 − h moves the current by under 5 × 10⁻⁷ (with r for Vgt up to
+  1.2 V): a = 5 for Z = 0.01, 47 for Z = 10. A solver's early exit may treat the device as Id = S² (1 + Lambda Vds) there.
+  (Until 2026-12-09 the knee ran every 1/4 to `kneeEnd()` and was set to 1 with zero slope from there, and the
+  evaluation took that shortcut; see below.)
 
 gm and gds are the exact derivatives of the function computed, from the tables' own slopes, so a Newton solver sees a
 consistent Jacobian.
@@ -339,14 +342,24 @@ consistent Jacobian.
 
 | | Fast vs exact |
 |---|---|
-| Id, wherever it exceeds 0.1% of IDSS (Vgs −1.6 to +0.5 V, Vds −2 to 30 V) | 4.5 × 10⁻⁷ |
+| Id, wherever it exceeds 0.1% of IDSS (Vgs −1.6 to +0.5 V, Vds −2 to 30 V) | 6.2 × 10⁻⁸ (4.5 × 10⁻⁷ until 2026-12-09) |
 | Id, worst absolute anywhere | 1.5 × 10⁻⁴% of IDSS |
 | gm, relative (to \|gm\| + 0.1% IDSS/V) | 6.7 × 10⁻⁶ |
 | Hanwell's three stages, DC transfer | ≤ 7.6 µV |
 | Stage aliasing below f0, exact → fast (cold clipper 1 V; V1 0.6 V) | −247.6 → −209.6 dB; −90.8 → −90.8 dB |
 
-The same holds for a Z = 10 card: within 3.2 × 10⁻⁷, with `kneeEnd` = 47. The cold clipper's −210 dB comes from the C1
+The same holds for a Z = 10 card: within 6.2 × 10⁻⁸ (3.2 × 10⁻⁷ until 2026-12-09), with `kneeEnd` = 47. The cold clipper's −210 dB comes from the C1
 joins between table cells (the exact model is smooth to the floor at −248 dB). It is still 96 dB under level 1's −114 dB.
+
+**Errors a note reads as harmonics** (2026-12-09, from the UH-20's fidelity check). A table's interpolation error is
+periodic in its cell, and a truncation or a C1 join is a corner: a note that sweeps the cells reads either as harmonics.
+At a clean UH-20 (220 Hz, 0.4 V in, the speaker in double precision, the engine with the fast path against the same
+engine with the exact model) the error sat 30 dB over the true products at 8–50 kHz (−128 against −159 dBV at
+8–20 kHz). The knee's truncation at `kneeEnd()` (5 × 10⁻⁷ of the current, and its C1 join) was most of it; the 1/8 u
+cells were the rest (3–7 dB over the true products once the knee ran on). With the knee in 1/a and 1/16 u cells, the
+error is 15 dB or more under the true products in every band to 100 kHz at clean, crunch, lead and hot settings (23 dB at 8–20 kHz at clean, 15 dB at 50–100 kHz there). Cubic Hermite on exact
+slopes is already exact to h⁴ (the five-point slopes a Catmull-Rom table needs for that are not needed here); only the
+cell size and the truncation mattered.
 
 **C1, tested.** Fine sweeps (2 µV steps) run across every switch: the table cells, u = ±40, the tail, a = 4,
 `kneeEnd()` and Vds = 0. Between neighbours the current follows its trapezoidal slope to 2 × 10⁻¹⁴ of IDSS, and the slope
@@ -383,7 +396,7 @@ change near cutoff, by design, and needs the usual gates: goldens updated on pur
 
 1. **The engine.** Replace the body of `jk::J201::id` (and `idd`, which returns gm and gds) with the fast path,
    `static const rootstock::dsp::FastParkerSkellern<rootstock::dsp::j201::Smooth> j;` and `j.id(vgs, vds)` /
-   `j.eval(vgs, vds)` (`.id`, `.gm`, `.gds`). It holds its tables (about 60 kB), so construct it once: a `static const`
+   `j.eval(vgs, vds)` (`.id`, `.gm`, `.gds`). It holds its tables (about 92 kB), so construct it once: a `static const`
    in the kit, never per call. The signatures map one to one. The exact `ParkerSkellern(j201::kSmooth)` is the
    reference: use it for table builds and tests, where cost doesn't matter, or to A/B the fast path (they agree to
    3 × 10⁻⁷).
