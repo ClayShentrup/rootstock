@@ -283,6 +283,27 @@ static void fastPath(const char* name) {
                 name, stepV, stepD, fs.kneeEnd());
     CHECK(stepV < 1e-12, "%s fast path: a value step %.3g IDSS", name, stepV);
     CHECK(stepD < 2000, "%s fast path: a slope step %.3g Beta x delta", name, stepD);
+    // 4. the knee's tail, from a = Vds / Vsat = 4 to 1e9: the current less its channel-length slope, against its own value far into
+    //    saturation, so the u table's error (the same at both) cancels and only the knee's is left. A knee cut off at kneeEnd() misses by
+    //    up to 5e-7 for a long knee (Z = 8), inside the limits above, and a stage near saturation reads that as harmonics.
+    double tail = 0, tailAt = 0, slope = 0, last = 0, back = 0;
+    for (double vgs : {-0.7, -0.5, -0.3, 0.0, 0.3}) {
+        const double far = 1e9;
+        auto H = [&](const auto& m, double vds) { return m.id(vgs, vds) / (1 + Card::lambda * vds) / (m.id(vgs, far) / (1 + Card::lambda * far)); };
+        last = 0;
+        for (double vds = ps.vgt(vgs) * 2; vds < 1e6; vds *= 1.0037) {
+            const double e = std::abs(H(fs, vds) - H(ps, vds)); if (e > tail) { tail = e; tailAt = vds / ps.vgt(vgs); }
+            const JfetEval x = ps.eval(vgs, vds), y = fs.eval(vgs, vds); slope = std::max(slope, std::abs(x.gds - y.gds) / (x.id / vds));
+            const double h = H(fs, vds); back = std::max(back, last - h); last = h;
+        }
+    }
+    std::printf("fast %s: the knee's tail within %.3g (at Vds / Vgt %.3g), its slope within %.3g of Id / Vds, never falling by over %.3g\n", name, tail, tailAt, slope, back);
+    CHECK(tail < 2e-9, "%s fast path: the knee's tail %.3g off the exact one", name, tail);
+    CHECK(slope < 5e-8, "%s fast path: the knee's tail, its slope %.3g off", name, slope);
+    CHECK(back < 1e-13, "%s fast path: the knee's tail falls by %.3g", name, back);
+    // 5. a NaN in either voltage stays NaN (under a sanitizer build: and reads nothing outside the tables)
+    const double nan = std::nan("");
+    CHECK(std::isnan(fs.id(nan, 5)) && std::isnan(fs.id(-0.3, nan)) && std::isnan(fs.id(nan, nan)), "%s fast path: a NaN voltage gives a number", name);
     AllocScope al;
     double acc = 0;
     for (int i = 0; i < 10000; ++i) acc += fs.eval(-1.5 + 2e-4 * i, -1 + 3e-3 * i).gds;
