@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <rootstock/dsp/zdf.h>
 
+#include <limits>
+
 #include "check.h"
 
 using namespace rootstock::dsp;
@@ -93,6 +95,10 @@ static void kMethod() {
     double acc = 0;
     for (int n = 0; n < 100; ++n) acc += a.process(5 * std::sin(0.2 * n));
     CHECK(std::isfinite(acc), "ADAA through the K-method table");
+    // a NaN p (a stuck state upstream) comes out NaN, for a divergence guard to see; huge p take the table's ends
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK(std::isnan(k.y(nan)) && std::isnan(k.u(nan)), "K-method table: y(NaN) and u(NaN) are NaN");
+    CHECK(std::isfinite(k.y(1e300)) && std::isfinite(k.y(-1e300)) && std::isfinite(k.u(1e30)), "K-method table: huge p stay finite");
 }
 
 static void adaaLoop() {

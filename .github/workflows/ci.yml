@@ -24,7 +24,7 @@ jobs:
         run: |
           if [ "${{ matrix.config }}" = "Sanitize" ]; then
             cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
-              -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+              -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer -fno-sanitize-recover=all"
           else
             cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           fi
